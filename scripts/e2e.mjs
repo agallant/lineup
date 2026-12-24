@@ -6,7 +6,7 @@
 // Runs in CI as its own job (E2E workflow; Playwright is a dev dependency) and locally with
 // `npm run e2e` after `npm run build`. Exits non-zero if anything fails.
 //
-//   node scripts/e2e.mjs [demo|wind-demo|flute|exercises|melody|random-hits|variation|target|home|tuner|chords|listen|ear|free|tour|call|packs|staff|bass|keys|step|guitar|metronome|ux|responsive|picker|install|backing|duet|a11y|maker|learn|strum-demo|strum-picking|strum-live|offline|calibrate|live|bleed|beat-demo|beat-live|beat-leak|all] [--shots <dir>]
+//   node scripts/e2e.mjs [demo|wind-demo|flute|exercises|melody|random-hits|variation|target|home|tuner|chords|listen|ear|free|tour|call|packs|staff|bass|keys|loop|insights|step|guitar|metronome|ux|responsive|picker|install|backing|duet|a11y|maker|learn|strum-demo|strum-picking|strum-live|offline|calibrate|live|bleed|beat-demo|beat-live|beat-leak|all] [--shots <dir>]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1305,6 +1305,205 @@ const scenarios = {
     });
   },
 
+  async loop() {
+    console.log(
+      '\n# Loop: a few bars repeat and speed up; pause holds the song still (fake MIDI player)',
+    );
+    await session(null, async (page) => {
+      await page.addInitScript(() => {
+        const input = { name: 'Test Piano', onmidimessage: null };
+        const access = { inputs: new Map([['a', input]]), onstatechange: null };
+        window.__midiSend = (data) =>
+          input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() });
+        navigator.requestMIDIAccess = () => Promise.resolve(access);
+      });
+      await page.goto(URL_BASE + '#/keys?song=keys-ex-five-finger');
+      await page.waitForSelector('[data-id=song]');
+      await page.click('[data-id=midi-connect]');
+      await page.uncheck('[data-id=opt-metronome]');
+      await page.check('[data-id=loop-on]');
+      for (const [id, v] of [
+        ['loop-from', '1'],
+        ['loop-to', '1'],
+        ['loop-start', '90'],
+        ['loop-goal', '100'],
+        ['loop-step', '10'],
+        ['loop-clean', '1'],
+      ]) {
+        await page.fill(`[data-id=${id}]`, v);
+        await page.dispatchEvent(`[data-id=${id}]`, 'change');
+      }
+      await shot(page, 'loop-setup');
+      // a player who presses C D E F in time: beat 0 is when the count-in number goes away
+      await page.evaluate(() => {
+        const seen = new WeakSet();
+        window.__playBar = true;
+        const watch = () => {
+          requestAnimationFrame(watch);
+          const o = document.querySelector('[data-id=overlay]');
+          if (!o || seen.has(o) || !o.dataset.counted) {
+            if (o && o.classList.contains('on')) o.dataset.counted = '1';
+            return;
+          }
+          if (o.classList.contains('on')) return;
+          seen.add(o);
+          if (!window.__playBar) return;
+          const speed =
+            Number(
+              /(\d+)% speed/.exec(document.querySelector('[data-id=loop-label]').textContent)[1],
+            ) / 100;
+          const beat = 60000 / (window.__bpm * speed);
+          [60, 62, 64, 65].forEach((n, i) => {
+            setTimeout(() => window.__midiSend([0x90, n, 100]), i * beat);
+            setTimeout(() => window.__midiSend([0x80, n, 0]), (i + 0.7) * beat);
+          });
+        };
+        window.__bpm = Number(
+          /(\d+) bpm/.exec(document.querySelector('[data-id=song-info]').textContent)?.[1],
+        );
+        watch();
+      });
+      await page.click('[data-id=play]');
+      await page.waitForSelector('[data-id=loop-label]:visible', { timeout: 10000 });
+      check(
+        /Bar 1 · 90% speed · 0 of 1 clean/.test(await text(page, 'loop-label')),
+        `loop: starts at the chosen speed (${await text(page, 'loop-label')})`,
+      );
+      await page.waitForFunction(
+        () => /100% speed/.test(document.querySelector('[data-id=loop-label]')?.textContent ?? ''),
+        null,
+        { timeout: 20000 },
+      );
+      check(true, `loop: a clean pass goes up (${await text(page, 'loop-label')})`);
+      await shot(page, 'loop-play');
+      await page.waitForSelector('[data-id=loop-headline]:visible', { timeout: 20000 });
+      check(
+        /Clean at 100%/.test(await text(page, 'loop-headline')),
+        `loop: ends when the goal is clean (${await text(page, 'loop-headline')})`,
+      );
+      await shot(page, 'loop-results');
+      // stopping part way shows what was reached; a pass with nothing played is not clean
+      await page.evaluate(() => (window.__playBar = false));
+      await page.click('[data-id=loop-again]');
+      await page.waitForFunction(
+        () => /again/.test(document.querySelector('[data-id=loop-label]')?.textContent ?? ''),
+        null,
+        { timeout: 20000 },
+      );
+      await page.click('[data-id=stop]');
+      await page.waitForSelector('[data-id=loop-headline]:visible');
+      check(
+        /No clean pass yet/.test(await text(page, 'loop-headline')),
+        'loop: Stop shows the passes so far',
+      );
+      // the whole song: pause holds it, resume counts back in
+      await page.click('[data-id=loop-whole]');
+      await page.waitForSelector('[data-id=pause]:visible');
+      await page.waitForTimeout(6000);
+      await page.click('[data-id=pause]');
+      await page.waitForSelector('[data-id=paused]:visible');
+      await page.waitForTimeout(300);
+      const misses = () => page.$eval('[data-id=acc]', (e) => e.textContent);
+      const pixels = () => page.$eval('[data-id=stage]', (c) => c.toDataURL().length);
+      const [a0, p0] = [await misses(), await pixels()];
+      await shot(page, 'paused');
+      await page.waitForTimeout(2500);
+      check(
+        (await misses()) === a0 && (await pixels()) === p0,
+        'pause: nothing moves or is judged while paused',
+      );
+      await page.click('[data-id=resume-play]');
+      await page.waitForSelector('[data-id=paused]', { state: 'hidden', timeout: 5000 });
+      await page.waitForTimeout(600);
+      check((await pixels()) !== p0, 'pause: the song goes on after the count');
+      await page.waitForSelector('[data-id=r-score]', { timeout: 60000 });
+      check(
+        (await page.$('[data-id=loop-weak]')) !== null,
+        'results: the weakest phrase can be looped from the results',
+      );
+      await shot(page, 'sections');
+      const want = await page.$eval('[data-id=loop-weak]', (b) => [b.dataset.from, b.dataset.to]);
+      await page.click('[data-id=loop-weak]');
+      await page.waitForSelector('[data-id=loop-label]:visible');
+      check(
+        (await text(page, 'loop-label')).includes(`Bars ${want[0]}–${want[1]}`),
+        `results: that button loops those bars (${await text(page, 'loop-label')})`,
+      );
+      await page.click('[data-id=stop]');
+      await page.waitForSelector('[data-id=play]:visible');
+      await page.goto(URL_BASE + '#/insights');
+      await page.waitForSelector('[data-id=note-skills]');
+      check(true, 'insights: the notes played show up');
+    });
+  },
+
+  async insights() {
+    console.log('\n# Insights: slow chord changes are named, and open a drill');
+    await session(null, async (page) => {
+      await page.goto(URL_BASE + '#/insights');
+      check(
+        /Nothing to show yet/.test(await text(page, 'empty')),
+        'insights: a new player is told what will appear',
+      );
+      await page.evaluate(() => {
+        const d = new Date();
+        d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+        const week = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        localStorage.setItem(
+          'lineup.skills.v1',
+          JSON.stringify({
+            weeks: {
+              [week]: {
+                'change|ukulele|C>F#m': [20, 11, 15, 1200],
+                'change|guitar|C>G': [20, 14, 18, 300],
+                'change|ukulele|C>Am': [30, 30, 30, 0],
+                'chord|ukulele|C': [60, 58, 60, 100],
+                'chord|ukulele|F#m': [40, 24, 30, 1500],
+              },
+            },
+            songs: {
+              'ukulele-strum|strum-blues': [
+                { day: '2026-01-01', accuracy: 0.5, speed: 1 },
+                { day: week, accuracy: 0.8, speed: 1 },
+              ],
+            },
+          }),
+        );
+      });
+      await page.reload();
+      await page.waitForSelector('[data-id=slow-changes]');
+      const rows = await page.$$eval('[data-id=slow-changes] strong', (e) =>
+        e.map((x) => x.textContent),
+      );
+      check(
+        rows[0] === 'C → F#m (Ukulele)' && rows[1] === 'C → G (Guitar)' && rows.length === 2,
+        `insights: the worst change comes first, an easy one is left out (${rows.join(', ')})`,
+      );
+      check(
+        /50% to 80%/.test(await text(page, 'improved')),
+        'insights: a song that got better this week is named',
+      );
+      await shot(page, 'insights');
+      await page.click('[data-id=slow-changes] a.button');
+      await page.waitForSelector('[data-id=song]');
+      check(
+        /Change drill: C and F#m/.test(
+          await page.$eval('[data-id=song] option:checked', (o) => o.textContent ?? ''),
+        ),
+        'insights: Drill it opens that change in Strumline',
+      );
+      await shot(page, 'drill');
+      await page.goto(URL_BASE + '#/');
+      await page.goto(URL_BASE + '#/insights');
+      await page.click('[data-id=slow-changes] li:nth-child(2) a.button');
+      await page.waitForSelector('[data-id=mode]');
+      check(
+        (await page.inputValue('[data-id=mode]')) === 'guitar-strum',
+        'insights: a guitar change opens on the guitar',
+      );
+    });
+  },
+
   async keys() {
     console.log(
       '\n# Keyline: pressed keys judged by pitch and timing (demo player, fake MIDI keyboard)',
@@ -2058,6 +2257,7 @@ const scenarios = {
       'collection',
       'packs',
       'scores',
+      'insights',
       'options',
       'help',
       'make',

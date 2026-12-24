@@ -19,11 +19,13 @@ import {
   guitarFamily,
   hashSeed,
   getProfile,
+  getSong,
   grooveId,
   isSeed,
   letterGrade,
   melodyId,
   melodyScalesFor,
+  parseDrillId,
   randomSeed,
   seedForDifficulty,
   rescaleChart,
@@ -41,6 +43,7 @@ import {
   callResponseChart,
   echoChart,
   songParts,
+  sliceBars,
   varyChart,
   type Variation,
   type TimbreModel,
@@ -80,6 +83,12 @@ import {
   type StepEngine,
 } from '../step-run';
 import { ScoreStore, describeBest, scoreKey } from '../scores';
+import { mountFeedback } from '../game/feedback';
+import { sectionsHtml } from '../game/sections';
+import { mountLoopControls } from '../loop-controls';
+import { LoopRun, loopLabel, showLoopResults } from '../loop-run';
+import { guardPlay, type PlayGuard } from '../play-guard';
+import { SkillStore } from '../skills';
 import { UserSongStore, userSongsFor } from '../user-songs';
 import { starsBySong } from '../scoreboard';
 import { grantMilestones } from '../milestones';
@@ -228,6 +237,8 @@ const setup = (c: HitScreenConfig) => `
     <p><a href="#/calibrate">Calibrate timing</a></p>
   </section>
 
+  <section class="panel" data-id="loop-box"></section>
+
   <div class="row">
     <button data-id="play" class="primary">Play</button>
     <button data-id="demo">Watch auto-play demo (no mic)</button>
@@ -240,11 +251,15 @@ const PLAY = `
     <div><span class="label">Score</span> <strong data-id="score">0</strong></div>
     <div><span class="label">Combo</span> <strong data-id="combo">0</strong> <small data-id="mult"></small></div>
     <div><span class="label">Accuracy</span> <strong data-id="acc">–</strong></div>
+    <button data-id="pause">Pause</button>
     <button data-id="stop">Stop</button>
   </div>
+  <p class="loop-label" data-id="loop-label" role="status" hidden></p>
   <div class="stage-wrap">
     <canvas class="stage" data-id="stage" role="img" aria-label="The song: notes scrolling toward the now line"></canvas>
     <div class="overlay" data-id="overlay" aria-live="assertive"></div>
+    <div class="hit-text" data-id="hit-text" aria-hidden="true"></div>
+    <div class="paused" data-id="paused" hidden></div>
   </div>
   <pre class="debug" data-id="debug" hidden></pre>
 `;
@@ -277,6 +292,7 @@ export const createHitScreen =
     const calibration = new CalibrationStore(safeLocalStorage());
     const scores = new ScoreStore(safeLocalStorage());
     const progress = new ProgressStore(safeLocalStorage());
+    const skills = new SkillStore(safeLocalStorage());
     const mine = new UserSongStore(safeLocalStorage());
     const models = new TimbreModelStore(() => safeLocalStorage() ?? undefined);
 
@@ -328,9 +344,17 @@ export const createHitScreen =
     const generatorProfile = (): string => (guitar() ? 'ukulele-strum' : profile.id);
     const forInstrument = (chart: Chart): Chart =>
       guitar() ? guitarChart(chart, profile.id) : chart;
+    /** The chord-change drill chosen on the insights page, on the menu only while it is the chosen song. */
+    const drillSongs = () => {
+      const id = settings.get().songs[`${c.keyPrefix}:${profile.id}`] ?? '';
+      return c.strum && parseDrillId(id)
+        ? [{ id, chart: forInstrument(getSong(id)), category: 'exercise' as const }]
+        : [];
+    };
     /** Every song in the menu: the built-in ones and the player's own. */
     const menuSongs = () => [
       ...songsFor(profile.id),
+      ...drillSongs(),
       ...userSongsFor(generatorProfile(), mine).map((s) => ({
         ...s,
         chart: forInstrument(s.chart),
@@ -455,7 +479,7 @@ export const createHitScreen =
     const bestKey = () =>
       scoreKey(
         profile.id,
-        randomEntry()?.id ?? songSel.value,
+        songEntry().id,
         `${c.strum || c.plucked ? `x${settings.get().speed}${c.strum && settings.get().checkChords ? '+chords' : ''}${c.strum && pitchMode() ? '+pitch' : ''}` : ''}${
           settings.get().variation === 'original' ? '' : `|${settings.get().variation}`
         }${partIdx >= 0 ? `|part${partIdx + 1}` : ''}${settings.get().stepMode ? '|step' : ''}${listening() ? `|echo${blind() ? '|blind' : ''}` : ''}${calling() ? '|call' : ''}`,
@@ -905,7 +929,10 @@ export const createHitScreen =
     };
 
     let stepStop: (() => void) | null = null;
+    let guard: PlayGuard | null = null;
     const stopPlay = () => {
+      guard?.dispose();
+      guard = null;
       stepStop?.();
       stepStop = null;
       cancelAnimationFrame(playRaf);
@@ -925,6 +952,8 @@ export const createHitScreen =
         calls?: { from: number; to: number }[];
         responses?: { from: number; to: number }[];
       } = { end: 0, tones: [] },
+      /** Set while looping a few bars: the next pass follows by itself, instead of the results. */
+      loop: LoopRun | null = null,
     ) => {
       const { adapter, ctx, demo } = audio;
       sessionStart = new Date();
@@ -940,6 +969,14 @@ export const createHitScreen =
       const debugEl = P<HTMLPreElement>('debug');
       const opts = settings.get();
       debugEl.hidden = !opts.debug;
+      const feedback = opts.hitText ? mountFeedback(P('hit-text')) : null;
+      guard = guardPlay({ ctx, button: P<HTMLButtonElement>('pause'), panel: P('paused') });
+      if (loop) {
+        P('loop-label').hidden = false;
+        P('loop-label').textContent = [loop.message, loopLabel(loop.coach)]
+          .filter(Boolean)
+          .join(' · ');
+      }
 
       const spb = 60 / chart.meta.bpm;
       const countIn = chart.meta.countInBeats * spb;
@@ -988,6 +1025,12 @@ export const createHitScreen =
         stopPlay();
         game.finish();
         if (!demo) adapter.onMessage = onSetupMessage;
+        if (loop) {
+          skills.record(profile.id, game.judge.judgments);
+          if (loop.pass(chart, game.session.score, chartEnd(chart) + countIn)) endLoop(loop);
+          else playLoopPass(audio, loop);
+          return;
+        }
         showResults(game, chart, audio);
       };
 
@@ -996,13 +1039,14 @@ export const createHitScreen =
         stopPlay();
         adapter.onMessage = mic ? onSetupMessage : () => undefined;
         if (demo) void adapter.close();
-        show('setup');
+        if (loop?.lastPass) endLoop(loop);
+        else show('setup');
       });
 
       const tick = () => {
         playRaf = requestAnimationFrame(tick);
         const now = clock.now();
-        game.update();
+        const judged = game.update();
         const { g, width, height } = fitCanvas(stage);
         // unseen: after the listening part the notes are hidden (the lanes and now line stay), so the
         // rhythm is played from memory
@@ -1011,13 +1055,16 @@ export const createHitScreen =
         renderer.draw(g, { width, height }, hideNotes ? { ...view, notes: [] } : view);
 
         const s = game.session.score;
+        feedback?.(judged, s.combo);
         P('score').textContent = String(s.score);
         P('combo').textContent = String(s.combo);
         P('mult').textContent = s.multiplier > 1 ? `×${s.multiplier.toFixed(1)}` : '';
         P('acc').textContent = s.judged ? `${Math.round(s.accuracy * 100)}%` : '–';
 
         if (now < 0) {
-          overlay.textContent = String(Math.max(1, Math.ceil(-now / spb - 1e-6)));
+          overlay.textContent = String(
+            Math.min(chart.meta.countInBeats, Math.max(1, Math.ceil(-now / spb - 1e-6))),
+          );
           overlay.classList.add('on');
         } else if (listen.end > 0 && now < listen.end - spb) {
           overlay.textContent = 'Listen…';
@@ -1045,6 +1092,44 @@ export const createHitScreen =
       playRaf = requestAnimationFrame(tick);
     };
 
+    /** The song a loop is cut from: the chosen version, with the pitches to judge when they count. */
+    const loopSong = (): Chart => {
+      const whole = wholeSong();
+      return c.strum && pitchMode() ? withPluckPitches(whole) : whole;
+    };
+    /** Plays the loop's bars once at the speed it has reached; the count-in is the breath between passes. */
+    const playLoopPass = (audio: GameAudio, loop: LoopRun) => {
+      const { from, to } = loop.coach.plan;
+      const bars = sliceBars(loopSong(), from, to);
+      if (!bars) return show('setup');
+      const at = audio.ctx.currentTime + 0.25;
+      runGame(
+        audio,
+        rescaleChart(bars, loop.coach.speed),
+        latencyOffset(audio.ctx),
+        at,
+        undefined,
+        loop,
+      );
+    };
+    const endLoop = (loop: LoopRun) => {
+      showLoopResults({
+        container: stages.results,
+        run: loop,
+        title: wholeSong().meta.title,
+        progress,
+        profileId: profile.id,
+        songId: songEntry().id,
+        onAgain: () => void begin(false),
+        onWhole: () => {
+          loopBox.off();
+          void begin(false);
+        },
+        onBack: () => show('setup'),
+      });
+      show('results');
+    };
+
     /** Whether the song just played is today's challenge, played whole and as written. */
     const isDaily = (id: string): boolean =>
       id === dailyFor(dailyGame).id && settings.get().variation === 'original' && partIdx < 0;
@@ -1063,16 +1148,27 @@ export const createHitScreen =
         : progress.recordPlay(
             playResultFor(
               profile.id,
-              randomEntry()?.id ?? songSel.value,
+              songEntry().id,
               chart,
               s,
-              isDaily(randomEntry()?.id ?? songSel.value)
-                ? { key: dailyKey(dailyGame) }
-                : undefined,
+              isDaily(songEntry().id) ? { key: dailyKey(dailyGame) } : undefined,
               c.strum || c.plucked ? settings.get().speed : undefined,
             ),
           );
       if (outcome) outcome.newAchievements.push(...grantMilestones(progress, scores.entries()));
+      if (!audio.demo) {
+        skills.record(profile.id, game.judge.judgments);
+        if (partIdx < 0)
+          skills.recordSong(profile.id, songEntry().id, {
+            accuracy: s.accuracy,
+            speed: c.strum || c.plucked ? settings.get().speed : 1,
+          });
+      }
+      // bar numbers only mean something for the whole song played straight through
+      const sections =
+        !audio.demo && partIdx < 0 && !listening() && !calling()
+          ? sectionsHtml(chart, game.judge.judgments)
+          : '';
       const reward = outcome ? rewardHtml(s.accuracy, outcome) : '';
       const bestLine = audio.demo
         ? 'Demo run: not saved as a score.'
@@ -1116,6 +1212,7 @@ export const createHitScreen =
         <div class="strip" data-id="strip">${game.session.statuses
           .map((st, i) => `<span class="cell ${st}" title="${chart.notes[i]?.lane ?? ''}"></span>`)
           .join('')}</div>
+        ${sections}
         <div class="row">
           <button data-id="again" class="primary">Play again</button>
           ${faster ? `<button data-id="faster">Faster: ${Math.round(faster * 100)}% speed</button>` : ''}
@@ -1135,6 +1232,11 @@ export const createHitScreen =
       }
       const R = (id: string) =>
         stages.results.querySelector<HTMLButtonElement>(`[data-id="${id}"]`)!;
+      const weak = stages.results.querySelector<HTMLButtonElement>('[data-id=loop-weak]');
+      weak?.addEventListener('click', () => {
+        loopBox.set(Number(weak.dataset['from']), Number(weak.dataset['to']));
+        void begin(false);
+      });
       stages.results.querySelector('[data-id=faster]')?.addEventListener('click', () => {
         if (faster === null) return;
         settings.update({ speed: faster });
@@ -1200,6 +1302,7 @@ export const createHitScreen =
       const songs = menuSongs();
       return random ?? songs.find((s) => s.id === songSel.value) ?? songs[0]!;
     };
+    const loopBox = mountLoopControls(S('loop-box'), safeLocalStorage(), () => wholeSong());
     /** The part of the song to practise (an index into its phrases), or -1 for all of it. */
     let partIdx = -1;
     let partFor = '';
@@ -1216,6 +1319,7 @@ export const createHitScreen =
       }
       partSel.value = String(partIdx);
       S('part-label').hidden = parts.length < 2;
+      loopBox.sync(`${profile.id}|${songEntry().id}|${settings.get().variation}`);
     };
     partSel.addEventListener('change', () => {
       partIdx = Number(partSel.value);
@@ -1367,6 +1471,14 @@ export const createHitScreen =
             setupStatus.classList.add('error');
             return;
           }
+          const plan = loopBox.plan();
+          if (plan) {
+            const m = await startMic();
+            if (!m) return;
+            live = { adapter: m, ctx: m.ctx, demo: false, model };
+            playLoopPass(live, new LoopRun(plan));
+            return;
+          }
           if (settings.get().stepMode) {
             const m = await startMic();
             if (!m) return;
@@ -1443,6 +1555,7 @@ export const createHitScreen =
     return () => {
       disposed = true;
       cancelAnimationFrame(setupRaf);
+      guard?.dispose();
       stepStop?.();
       cancelAnimationFrame(playRaf);
       backing?.stop();

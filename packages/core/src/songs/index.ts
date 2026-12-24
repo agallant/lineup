@@ -1,5 +1,6 @@
 import { POP_SONGS } from './pop';
 import { loadChart, type Chart } from '../chart';
+import { chordChangeDrill, parseDrillId } from '../generate/drill';
 import { chordPracticeExercises } from '../generate/chord-practice';
 import { chordChangeDrills, exerciseCharts } from '../generate/exercises';
 import { generateChordSong, parseChordSongId } from '../generate/chordsong';
@@ -84,7 +85,7 @@ export type SongCategory = 'song' | 'exercise' | 'flute';
 
 /** Whether a built-in id is practice material (an exercise) or a song. */
 export const songCategory = (id: string): SongCategory =>
-  Object.hasOwn(EXERCISES, id)
+  Object.hasOwn(EXERCISES, id) || parseDrillId(id) !== null
     ? 'exercise'
     : Object.hasOwn(FLUTE_SONGS, id) || parseFluteId(id) !== null
       ? 'flute'
@@ -98,6 +99,8 @@ export function getSong(id: string): Chart {
   if (chords) return generateChordSong(chords);
   const flute = parseFluteId(id);
   if (flute) return generateFluteSong(flute);
+  const drill = parseDrillId(id);
+  if (drill) return chordChangeDrill(drill.a, drill.b);
   const groove = parseGrooveId(id);
   if (groove) return generateGroove(groove.profile, groove.spec);
   const c = Object.hasOwn(builtinSongs, id) ? builtinSongs[id] : undefined;

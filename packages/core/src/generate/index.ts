@@ -11,3 +11,5 @@ export * from './variations';
 export * from './target';
 export * from './practice';
 export * from './ear';
+export * from './loop';
+export * from './drill';

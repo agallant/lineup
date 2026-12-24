@@ -202,6 +202,8 @@ export const homeScreen: Screen = (root) => {
         <span>Themed sets of songs: campfire, lullabies, waltzes, rhythms, pentatonic calm and more.</span></a></li>
       <li><a class="card" href="#/collection" data-id="collection-link"><strong>Collection</strong>
         <span>Songs cleared with three stars, with a bronze, silver or gold medal for each group.</span></a></li>
+      <li><a class="card" href="#/insights" data-id="insights-link"><strong>Insights</strong>
+        <span>Which chords, changes and notes hold you back, and what is getting better.</span></a></li>
       <li><a class="card" href="#/scores" data-id="scores-link"><strong>Scoreboard &amp; trophies</strong>
         <span>Your best score on every song, stars, and the trophies you have earned.</span></a></li>
     </ul>

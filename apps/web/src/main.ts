@@ -2,7 +2,8 @@ import './style.css';
 import { INPUT_WORKLET_URL } from '@lineup/input/mic';
 import { buildInfoText } from './app/build-info';
 import { applyTextSize, applyTheme } from './app/appearance';
-import { listenForInstallOffer } from './app/install';
+import { isInstalled, listenForInstallOffer } from './app/install';
+import { insightsScreen } from './app/screens/insights';
 import { earScreen } from './app/screens/ear';
 import { startRouter } from './app/router';
 import { SettingsStore, safeLocalStorage } from './app/settings';
@@ -56,6 +57,7 @@ startRouter(
     bass: bassScreen,
     keys: keylineScreen,
     scores: scoreboardScreen,
+    insights: insightsScreen,
     tuner: tunerScreen,
     chords: chordsScreen,
     metronome: metronomeScreen,
@@ -91,6 +93,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
           './icons/icon.svg',
         ],
       });
+      // installed, its data should outlast a storage clean-up (a browser tab is not asked)
+      if (isInstalled()) void navigator.storage?.persist?.().catch(() => undefined);
     })
     .catch((err: unknown) => {
       console.warn('Service worker registration failed', err);

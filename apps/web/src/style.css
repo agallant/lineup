@@ -1414,3 +1414,193 @@ dd .bar {
   margin: 0 8px 0 0;
   vertical-align: middle;
 }
+
+/* pause, feedback over the stage, and loops */
+.hit-text {
+  position: absolute;
+  top: 10%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: clamp(22px, 4vw, 34px);
+  font-weight: 800;
+  pointer-events: none;
+  opacity: 0;
+  /* the stage is dark in every colour scheme, so these stay as they are */
+  color: #06d6a0;
+  text-shadow: 0 1px 6px #000c;
+  transition: opacity 0.2s;
+}
+
+.hit-text.on {
+  opacity: 1;
+}
+
+.hit-text.good {
+  color: #ffd166;
+}
+
+.hit-text.miss {
+  color: #ff8fa8;
+}
+
+.hit-text.combo {
+  color: #fff;
+}
+
+.paused {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #ece9f7;
+  background: #14121fcc;
+  border-radius: 8px;
+}
+
+.paused .count {
+  font-size: 96px;
+  font-weight: 800;
+  margin: 0;
+}
+
+.loop-label {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+#app input[data-id^='loop-'][type='number'] {
+  width: 5em;
+}
+
+.passes {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+}
+
+.passes li {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.passes li.clean {
+  border-color: var(--good);
+}
+
+h3 {
+  font-size: 16px;
+  margin: 16px 0 8px;
+}
+
+.sections,
+.skills {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 8px;
+}
+
+.sections li,
+.skills li {
+  display: grid;
+  grid-template-columns: 7.5em 1fr 3.2em;
+  gap: 4px 12px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sections li > :last-child {
+  text-align: right;
+}
+
+.sections li.weak {
+  font-weight: 700;
+}
+
+.skills li > .muted {
+  grid-column: 1 / -1;
+  font-size: 14px;
+}
+
+.skills li {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.skills.changes li {
+  grid-template-columns: 1fr auto;
+}
+
+.skills.changes li > .muted {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.skills.changes li > .button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.skills.songs li {
+  grid-template-columns: 1fr 96px 3.2em;
+}
+
+.skills.songs a {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+a.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.runs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 32px;
+}
+
+.runs span {
+  flex: 1;
+  max-width: 12px;
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
+}
+
+.up {
+  color: var(--good);
+}
+
+.down {
+  color: var(--bad);
+}
+
+.sections .bar,
+.skills .bar {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}

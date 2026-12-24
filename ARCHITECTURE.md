@@ -257,3 +257,18 @@ duet helpers in `generate/practice.ts` (`duetPlayers`, `duetTally`, `duetWinner`
 - **Behaviour you must not change by accident:** `packages/input/src/characterization.*`.
 
 (Renderers and the continuous judge are documented here as they land.)
+
+## Practice: loops, pause and insights
+
+- `core/generate/loop.ts` is the whole of the loop's logic, free of time and DOM: `sliceBars` cuts the bars,
+  `LoopCoach` decides the speed of the next pass, `sectionResults` splits a finished song into phrases.
+  `loop-controls.ts` is the set-up panel and `loop-run.ts` the label and results. A game screen plays a pass as
+  an ordinary short song and, instead of showing results, asks the coach and starts the next pass on the same
+  audio context.
+- `play-guard.ts` pauses by suspending the `AudioContext`. Everything (song clock, scheduled clicks and music,
+  worklet) runs on that clock, so nothing needs to be rescheduled or kept in step.
+- `skills.ts` (`lineup.skills.v1`) keeps weekly tallies per chord, chord change, note and percussion lane from
+  the judge's verdicts, twelve weeks at most, and the last twelve runs of each song. The auto-play demo and a
+  song nobody played are not counted.
+- A change drill is a generated song: its id (`drill-C~G7`) names the chords, so `getSong` can rebuild it and
+  scores work as for any song.

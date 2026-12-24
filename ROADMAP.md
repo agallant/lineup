@@ -55,7 +55,12 @@ Done after the first seven (and Bassline, the bass guitar game, and Keyline, the
 song packs, MIDI in and out, short per-game tips, and Start over in Options. Ideas kept for later, none
 blocking: left-handed layouts (lower priority), more song packs, MIDI folders as packs. (Haptics were considered and dropped: iPad Safari has no vibration API.)
 
-Done most recently (asked for by the user):
+Done most recently (asked for by the user), the practice milestones:
+
+- **Loops, pause and insights** (done): loop a bar range with a tempo ramp in every timed game, pause and
+  auto-pause, hit words, phrase-by-phrase results, per-chord and per-song statistics with change drills.
+
+Before those:
 
 1. **Guitar in Strumline** (done: standard, drop D, DADGAD and open G).
 2. **Beginner step mode** in every game (done).

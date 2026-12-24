@@ -349,3 +349,15 @@ Write anything you notice here, or just tell me in the chat:
 - [ ] **Folk and carols**: _Oh! Susanna_, _Red River Valley_, _Shenandoah_, _Clementine_ and _Down in the Valley_ (waltz), _Jingle Bells_, _Deck the Halls_, _Joy to the World_ and others are under their own kinds (Christmas, world); do their chords feel right on your instrument?
 - [ ] **Waltz time**: _Waltz #2 (XO)_, _Ripple_, _If We Were Vampires_, _Down in the Valley_, _Home on the Range_, _Happy Birthday to You_ play in three beats a bar.
 - [ ] Anything in your own repertoire missing? Tell me and I will add it.
+
+## Loops, pause and insights
+
+- [ ] **Loop** (any instrument): loop two bars from 70%. The count-in between passes leaves time to breathe,
+      the tempo goes up after two clean passes, and the clicks stay in time after ten passes.
+- [ ] **Pause** (iPad, microphone game): tap Pause mid-song, wait ten seconds, tap Resume. After the 3-2-1 the
+      clicks and the notes are still together and hits are still judged on time.
+- [ ] **Interruptions** (iPad): lock the screen, switch apps, or take a call mid-song. The song is paused on
+      return and Resume brings the sound and the microphone back.
+- [ ] **Screen stays on** through a song longer than the auto-lock time without touching it.
+- [ ] **Hit words**: readable at playing distance without hiding the notes; Early and Late agree with how it felt.
+- [ ] **Insights** after a few chord songs: the changes it lists are the ones that feel slow.
