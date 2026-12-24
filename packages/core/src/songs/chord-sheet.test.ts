@@ -63,6 +63,28 @@ Am I going home`)!;
   it('keeps bracketed chords in the bars written round them', () => {
     expect(parseChordSheet('| [C] la la | [Am] la [F] la | [G] la |')!.bars).toBe('C | Am,F | G');
   });
+  it('keeps the words beside the bars they start in', () => {
+    const inline = parseChordSheet(
+      'Oh [Am]walking down the [F]lane\n[softly] [C]umbrella [G]up (x2)',
+    )!;
+    expect(inline.words).toEqual([
+      'Oh walking down the',
+      'lane',
+      'umbrella',
+      'up',
+      'umbrella',
+      'up',
+    ]);
+    const above = parseChordSheet(
+      'C         G7\nA little made-up line\nF    C\nAm F\nplain words here',
+    )!;
+    // cut where the chord stands, at the start of a word; a line of chords is nobody's words
+    expect(above.bars).toBe('C | G7 | F | C | Am | F');
+    expect(above.words).toEqual(['A little', 'made-up line', '', '', '', 'plain words here']);
+    expect(parseChordSheet('| [C] la la | % | [G]oh |')!.words).toEqual(['la la', '', 'oh']);
+    expect(parseChordSheet('[C]one [F]two [G]three', 0.5)!.words).toEqual(['one two', 'three']);
+    expect(parseChordSheet('[C]one [F]two', 2)!.words).toEqual(['one', '', 'two', '']);
+  });
   it('takes no longer over a line made to be slow', () => {
     const began = Date.now();
     for (const nasty of ['9', ':', '[', '[\\', 'bpm ', '{_ ', 'A#', 'x '])

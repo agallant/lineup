@@ -13,6 +13,7 @@ import {
   chordSongId,
   defaultOffsetFromLatencies,
   easierShapes,
+  barSeconds,
   transposeChords,
   generateChordSong,
   generateGroove,
@@ -93,6 +94,7 @@ import { guardPlay, type PlayGuard } from '../play-guard';
 import { SkillStore } from '../skills';
 import { CapoStore, capoValue, parseCapo } from '../capo';
 import { mountSongActions } from '../song-actions';
+import { barWords } from '../lyrics';
 import { UserSongStore, userSongsFor } from '../user-songs';
 import { starsBySong } from '../scoreboard';
 import { grantMilestones } from '../milestones';
@@ -261,6 +263,7 @@ const PLAY = `
     <button data-id="stop">Stop</button>
   </div>
   <p class="loop-label" data-id="loop-label" role="status" hidden></p>
+  <p class="lyrics words" data-id="words" hidden></p>
   <div class="stage-wrap">
     <canvas class="stage" data-id="stage" role="img" aria-label="The song: notes scrolling toward the now line"></canvas>
     <div class="overlay" data-id="overlay" aria-live="assertive"></div>
@@ -986,6 +989,21 @@ export const createHitScreen =
       const opts = settings.get();
       debugEl.hidden = !opts.debug;
       const feedback = opts.hitText ? mountFeedback(P('hit-text')) : null;
+      // a chord song of the player's own shows its words, bar by bar (not over the echo of a listen-first
+      // turn, whose bars are not the song's)
+      const own = mine.get(songEntry().id);
+      const words = listening() ? [] : barWords(own?.kind === 'chords' ? own.words : undefined);
+      const wordsEl = P('words');
+      wordsEl.hidden = words.length === 0;
+      const barLength = barSeconds(chart);
+      // a loop or one part starts part way into the song's words
+      const part = partIdx >= 0 ? songParts(wholeSong())[partIdx] : undefined;
+      const firstBar = loop
+        ? loop.coach.plan.from - 1
+        : part
+          ? Math.round(part.from / barSeconds(wholeSong()))
+          : 0;
+      let shownBar = -1;
       guard = guardPlay({ ctx, button: P<HTMLButtonElement>('pause'), panel: P('paused') });
       if (loop) {
         P('loop-label').hidden = false;
@@ -1073,6 +1091,13 @@ export const createHitScreen =
 
         const s = game.session.score;
         feedback?.(judged, s.combo);
+        const bar = firstBar + Math.max(0, Math.floor(now / barLength + 1e-6));
+        if (words.length > 0 && bar !== shownBar) {
+          shownBar = bar;
+          const sung = document.createElement('strong');
+          sung.textContent = words[bar] ?? '';
+          wordsEl.replaceChildren(sung, ` ${words[bar + 1] ?? ''}`);
+        }
         P('score').textContent = String(s.score);
         P('combo').textContent = String(s.combo);
         P('mult').textContent = s.multiplier > 1 ? `×${s.multiplier.toFixed(1)}` : '';

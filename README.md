@@ -222,9 +222,12 @@ All of this stays on the device (browser storage); nothing is sent anywhere.
 - **Easier shapes** (Strumline): when a capo or another key would make a song's chords clearly easier on your
   instrument, _Shapes_ under the song offers the best few: with the capo on (same key, and chord checking and
   the play-along music follow the capo) or without (the song sounds lower). Remembered per song.
+- **A folder of MIDI files** (My songs): choose several at once and each becomes a song (its likeliest tune),
+  with a setlist to play them through.
 - **Chord sheets** (My songs): paste a sheet with chords in brackets (`[Am]`), on a line above the words, or
   between bar lines, and it becomes a song to strum. Repeats (`x2`), a title, tempo and capo are read; chords
-  the games do not know are made simpler and listed; the words are not kept. `Am,F` puts two chords in a bar.
+  the games do not know are made simpler and listed. The words come along and show bar by bar while you
+  strum. `Am,F` puts two chords in a bar.
 - **Insights** (`#/insights`): this week against last, the songs that improved, the chord changes that slow
   you down (each with a **Drill it** button that opens a change drill), accuracy per chord and note over the
   last four weeks, and each song's recent runs.

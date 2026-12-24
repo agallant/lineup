@@ -13,6 +13,8 @@ import {
 
 /** The longest text a song may be made from, and the most songs kept: storage must not grow without bound. */
 export const MAX_SONG_TEXT = 4000;
+/** The words of a chord song take more room than its chords. */
+export const MAX_WORDS_TEXT = 12_000;
 export const MAX_USER_SONGS = 100;
 const MAX_NOTES = 400;
 /** The longest strum pattern text (one bar of strokes). */
@@ -43,6 +45,8 @@ export type UserSong = { id: string; title: string; bpm: number } & (
       /** One bar of strokes on eighth notes: "D . D U . U D U". */
       pattern: string;
       beatsPerBar: 3 | 4;
+      /** Words to sing, a part for each bar: "la la | la | | la"; empty for none. */
+      words?: string;
     }
   | {
       kind: 'rhythm';
@@ -177,7 +181,15 @@ function sanitize(raw: unknown): UserSong | null {
     const bars = clampText(r['bars'], MAX_SONG_TEXT);
     const pattern = clampText(r['pattern'], MAX_PATTERN_TEXT);
     if (bars === null || pattern === null) return null;
-    return { ...base, kind: 'chords', bars, pattern, beatsPerBar: r['beatsPerBar'] === 3 ? 3 : 4 };
+    const words = clampText(r['words'] ?? '', MAX_WORDS_TEXT);
+    return {
+      ...base,
+      kind: 'chords',
+      bars,
+      pattern,
+      beatsPerBar: r['beatsPerBar'] === 3 ? 3 : 4,
+      ...(words ? { words } : {}),
+    };
   }
   if (r['kind'] === 'rhythm') {
     const lanes = clampText(r['lanes'], MAX_SONG_TEXT);
@@ -335,6 +347,8 @@ function songFromChords(text: string, length: ChordLength): ImportedSong | null 
   // a long song is cut at a bar line to what a song may hold
   let bars = sheet.bars;
   while (bars.length > MAX_SONG_TEXT) bars = bars.slice(0, bars.lastIndexOf(' | '));
+  const count = bars.split(' | ').length;
+  const words = sheet.words.slice(0, count).join(' | ').slice(0, MAX_WORDS_TEXT);
   const song: NewUserSong = {
     kind: 'chords',
     title: sheet.title ?? 'Pasted chords',
@@ -342,10 +356,10 @@ function songFromChords(text: string, length: ChordLength): ImportedSong | null 
     bars,
     pattern: SHEET_PATTERN[sheet.beatsPerBar],
     beatsPerBar: sheet.beatsPerBar,
+    ...(/[^\s|]/.test(words) ? { words } : {}),
   };
   const compiled = compileSong({ ...song, id: 'my-import' });
   if (!compiled.ok) return { ok: false, error: compiled.error };
-  const count = bars.split(' | ').length;
   const note = [
     `${count} ${count === 1 ? 'bar' : 'bars'} of chords.`,
     sheet.bpm === null ? 'The sheet gives no tempo, so set it.' : '',

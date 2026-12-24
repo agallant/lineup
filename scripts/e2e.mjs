@@ -6,7 +6,7 @@
 // Runs in CI as its own job (E2E workflow; Playwright is a dev dependency) and locally with
 // `npm run e2e` after `npm run build`. Exits non-zero if anything fails.
 //
-//   node scripts/e2e.mjs [demo|wind-demo|flute|exercises|melody|random-hits|variation|target|home|tuner|chords|listen|ear|free|tour|call|packs|staff|bass|keys|loop|interrupt|insights|practice|songs|capo|step|guitar|metronome|ux|responsive|picker|install|backing|duet|a11y|maker|learn|strum-demo|strum-picking|strum-live|offline|calibrate|live|bleed|beat-demo|beat-live|beat-leak|all] [--shots <dir>]
+//   node scripts/e2e.mjs [demo|wind-demo|flute|exercises|melody|random-hits|variation|target|home|tuner|chords|listen|ear|free|tour|call|packs|staff|bass|keys|loop|interrupt|insights|practice|songs|capo|words|step|guitar|metronome|ux|responsive|picker|install|backing|duet|a11y|maker|learn|strum-demo|strum-picking|strum-live|offline|calibrate|live|bleed|beat-demo|beat-live|beat-leak|all] [--shots <dir>]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1811,6 +1811,74 @@ const scenarios = {
       check(
         /E♭|Eb/.test(await text(page, 'chord-shapes')),
         'capo: As written brings the first chords back',
+      );
+    });
+  },
+
+  async words() {
+    console.log('\n# Words while strumming, and a folder of MIDI files');
+    await session(null, async (page) => {
+      await page.goto(URL_BASE + '#/make');
+      await page.fill(
+        '[data-id=paste]',
+        '{title: Rain Song}\n{tempo: 200}\n[C]first bar [F]second bar\n[G]third bar [C]fourth bar',
+      );
+      await page.click('[data-id=read-paste]');
+      check(
+        (await page.inputValue('[data-id=words]')) ===
+          'first bar | second bar | third bar | fourth bar',
+        'words: a pasted sheet brings its words, bar by bar',
+      );
+      await page.click('[data-id=save]');
+      const id = await page.evaluate(
+        () => JSON.parse(localStorage.getItem('lineup.songs.v1'))[0].id,
+      );
+      await page.goto(URL_BASE + `#/strum?song=${id}`);
+      await page.waitForSelector('[data-id=demo]');
+      await page.evaluate(() => {
+        window.__words = [];
+        setInterval(() => {
+          const now = document.querySelector('[data-id=words]:not([hidden]) strong')?.textContent;
+          if (now && now !== window.__words.at(-1)) window.__words.push(now);
+        }, 40);
+      });
+      await page.click('[data-id=demo]');
+      await page.waitForSelector('[data-id=words] strong');
+      await shot(page, 'words');
+      await page.waitForSelector('[data-id=r-score]', { timeout: 30000 });
+      const seen = await page.evaluate(() => window.__words);
+      check(
+        seen.join(', ') === 'first bar, second bar, third bar, fourth bar',
+        `words: each bar shows its own while it plays (${seen.join(', ')})`,
+      );
+      // two real MIDI files, saved by the app itself, and one that is not
+      const midi = (notes) => {
+        const track = notes.flatMap((n) => [0, 0x90, n, 90, 96, 0x80, n, 0]);
+        track.push(0, 0xff, 0x2f, 0);
+        return Buffer.from([
+          ...[0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96],
+          ...[0x4d, 0x54, 0x72, 0x6b, 0, 0, track.length >> 8, track.length & 255],
+          ...track,
+        ]);
+      };
+      const mimeType = 'audio/midi';
+      await page.goto(URL_BASE + '#/make');
+      await page.setInputFiles('[data-id=midi-folder]', [
+        { name: 'Second.mid', mimeType, buffer: midi([67, 65, 64, 62, 60, 62]) },
+        { name: 'First.mid', mimeType, buffer: midi([60, 62, 64, 65, 67, 65]) },
+        { name: 'Notes.mid', mimeType, buffer: Buffer.from('not midi') },
+      ]);
+      await page.waitForFunction(() =>
+        /Saved/.test(document.querySelector('[data-id=midi-status]')?.textContent ?? ''),
+      );
+      const said = await text(page, 'midi-status');
+      check(/Saved 2 songs.*Could not read Notes\.mid/.test(said), `folder: ${said}`);
+      await page.goto(URL_BASE + '#/songs');
+      await page.waitForSelector('[data-setlist]');
+      const list = await text(page, 'setlists');
+      check(
+        /MIDI tunes/.test(list) && list.indexOf('First') < list.indexOf('Second'),
+        'folder: the files are a setlist, in order',
       );
     });
   },

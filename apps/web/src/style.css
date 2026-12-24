@@ -1653,3 +1653,8 @@ body:has([data-id='stage-play']:not([hidden])) #run-bar {
 .run-list .row {
   margin: 0;
 }
+
+/* a bar without words must not make the stage jump */
+.words {
+  min-height: 1.5em;
+}

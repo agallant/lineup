@@ -1,5 +1,11 @@
 import type { Chart } from '@lineup/core';
 
+/** The words of a chord song, a part for each bar; empty when it has none. */
+export const barWords = (words: string | undefined): string[] => {
+  const parts = (words ?? '').split('|').map((w) => w.trim());
+  return parts.some((w) => w !== '') ? parts : [];
+};
+
 /** The words of a song split into the syllables that go under its notes, one for each pitched note. */
 export const syllables = (lyrics: string): string[] => lyrics.split(/\s+/).filter((w) => w !== '');
 

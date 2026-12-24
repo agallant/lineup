@@ -291,4 +291,9 @@ duet helpers in `generate/practice.ts` (`duetPlayers`, `duetTally`, `duetWinner`
   lower key, so one search answers both.
 - `capo.ts` (`lineup.capo.v1`) keeps the choice per song. The chart holds the **shapes**; with a capo on, the
   chord recogniser and the backing are raised by its fret (`capoLift` in `screens/hit.ts`).
-- `core/songs/chord-sheet.ts` reads chord sheets. It keeps chords only: no words are stored.
+- `core/songs/chord-sheet.ts` reads chord sheets. The words of each bar
+  come back beside it, and a chord song keeps them as one part per bar.
+- `midi-import.ts` picks the likeliest tune of a MIDI file and turns it into a song, for one file or many.
+- `apps/web/pack-songs.ts` is a build step: the generated table of well-known songs is written into the bundle as
+  text by column, which compresses better than objects. The source stays readable and the build fails if the
+  table would come back different.

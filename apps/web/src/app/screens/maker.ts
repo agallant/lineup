@@ -2,8 +2,6 @@ import {
   SongClock,
   chartToMidi,
   getProfile,
-  midiToMelody,
-  midiToRhythm,
   parseMidi,
   transposeBars,
   transposeNotation,
@@ -28,6 +26,8 @@ import {
   type NewUserSong,
   type UserSong,
 } from '../user-songs';
+import { songFromTrack, songsFromFiles, tuneName } from '../midi-import';
+import { MAX_SETLIST_SONGS, ShelfStore } from '../shelf';
 
 const KEYS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 
@@ -45,7 +45,8 @@ const LANE_HINT: Record<string, string> = {
 
 /** Make your own songs from text: a melody, a chord song or a rhythm, kept on this device. */
 export const makerScreen: Screen = (root) => {
-  const store = new UserSongStore(safeLocalStorage());
+  const storage = safeLocalStorage();
+  const store = new UserSongStore(storage);
   let editing: string | null = null;
   let handle: BackingHandle | null = null;
   let ctx: AudioContext | null = null;
@@ -99,6 +100,8 @@ export const makerScreen: Screen = (root) => {
           <button data-move-chords="-1">Semitone down</button>
           <button data-move-chords="1">Semitone up</button>
         </div>
+        <label class="block">Words (optional) <textarea data-id="words" rows="3" spellcheck="false"></textarea></label>
+        <p class="muted">The words show while you strum: a part for each bar, separated by <code>|</code>.</p>
         <p class="muted">Two chords in one bar go with a comma: <code>Am,F</code>.</p>
         <p class="muted">Chords: any chord by name, such as C, F#m, Bb, B7, Cmaj7, Dsus4, Em7, E5 or G/B (a letter, then # or b, then m, 7, maj7, m7, sus2, sus4, add9, 6, 9, dim, aug...). The pattern is one bar
           of eighth notes: <code>D</code> down, <code>U</code> up, <code>.</code> nothing (8 steps for 4 beats, 6 for a waltz).</p>
@@ -128,7 +131,7 @@ export const makerScreen: Screen = (root) => {
       <h2>Paste a song</h2>
       <p class="muted">Paste a <strong>chord sheet</strong> (chords in brackets like <code>[Am]</code>, or on a line
         above the words), a tune in ABC notation, or a song copied from another copy of this app. You can check it
-        and change it before saving. Only the chords of a sheet are kept, not the words.</p>
+        and change it before saving.</p>
       <div class="row"><label>In a chord sheet without bar lines, each chord lasts <select data-id="chord-length">
         <option value="0.5">half a bar</option><option value="1" selected>one bar</option><option value="2">two bars</option></select></label></div>
       <label class="block">Song text <textarea data-id="paste" rows="5" spellcheck="false"></textarea></label>
@@ -143,6 +146,7 @@ export const makerScreen: Screen = (root) => {
         <label class="file">Open a MIDI file <input type="file" accept=".mid,.midi,audio/midi,audio/x-midi" data-id="midi-file" /></label>
         <label data-id="midi-track-label" hidden>Track <select data-id="midi-track"></select></label>
         <button data-id="midi-use" hidden>Use this track</button>
+        <label class="file">Add several at once <input type="file" multiple accept=".mid,.midi,audio/midi,audio/x-midi" data-id="midi-folder" /></label>
       </div>
       <p class="status" data-id="midi-status" role="status"></p>
     </section>
@@ -167,12 +171,14 @@ export const makerScreen: Screen = (root) => {
     };
     const kind = text('kind').value;
     if (kind === 'chords') {
+      const words = text('words').value.trim();
       return {
         ...base,
         kind: 'chords',
         bars: text('bars').value,
         pattern: text('pattern').value,
         beatsPerBar: text('beats').value === '3' ? 3 : 4,
+        ...(words ? { words } : {}),
       };
     }
     if (kind === 'rhythm') {
@@ -200,6 +206,7 @@ export const makerScreen: Screen = (root) => {
     text('kind').value = song?.kind ?? 'melody';
     text('key').value = String(song?.kind === 'melody' ? song.key : 0);
     text('notes').value = song?.kind === 'melody' ? song.notes : EXAMPLES.melody;
+    text('words').value = song?.kind === 'chords' ? (song.words ?? '') : '';
     text('lyrics').value = song?.kind === 'melody' ? (song.lyrics ?? '') : '';
     text('bars').value = song?.kind === 'chords' ? song.bars : EXAMPLES.chords;
     text('pattern').value = song?.kind === 'chords' ? song.pattern : 'D . D U . U D U';
@@ -280,6 +287,7 @@ export const makerScreen: Screen = (root) => {
     'key',
     'notes',
     'lyrics',
+    'words',
     'bars',
     'pattern',
     'beats',
@@ -372,7 +380,7 @@ export const makerScreen: Screen = (root) => {
     try {
       midi = {
         file: parseMidi(new Uint8Array(await picked.arrayBuffer())),
-        name: picked.name.replace(/\.midi?$/i, ''),
+        name: tuneName(picked.name),
       };
       showTracks();
       midiStatus.textContent = `Read ${midi.file.tracks.length} ${midi.file.tracks.length === 1 ? 'track' : 'tracks'}. Choose one and tap Use this track.`;
@@ -384,32 +392,53 @@ export const makerScreen: Screen = (root) => {
       midiStatus.textContent = err instanceof Error ? err.message : String(err);
     }
   });
+  // a folder's worth of MIDI files: every one becomes a song, and together they make a setlist
+  $<HTMLInputElement>('midi-folder').addEventListener('change', async (e) => {
+    const input = e.target as HTMLInputElement;
+    const picked = [...(input.files ?? [])].slice(0, MAX_SETLIST_SONGS);
+    const left = (input.files?.length ?? 0) - picked.length;
+    input.value = '';
+    if (picked.length === 0) return;
+    midiStatus.textContent = `Reading ${picked.length} files…`;
+    const files = await Promise.all(
+      picked.map(async (f) => ({
+        name: f.name,
+        bytes: await f.arrayBuffer().then(
+          (b) => new Uint8Array(b),
+          () => new Uint8Array(),
+        ),
+      })),
+    );
+    const { songs, failed } = songsFromFiles(files);
+    const saved = songs.flatMap((song) => store.save(song) ?? []);
+    const shelf = new ShelfStore(storage);
+    const list = saved.length > 1 ? shelf.create('MIDI tunes') : null;
+    for (const song of saved) {
+      const profileId = song.kind === 'rhythm' ? song.profile : 'voice';
+      if (list) shelf.add(list.id, { profileId, songId: song.id });
+    }
+    midiStatus.classList.toggle('error', saved.length === 0);
+    midiStatus.textContent = [
+      `Saved ${saved.length} ${saved.length === 1 ? 'song' : 'songs'}.`,
+      list ? 'They are also a setlist, “MIDI tunes”, on Your songs.' : '',
+      failed.length
+        ? `Could not read ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? '…' : ''}.`
+        : '',
+      saved.length < songs.length ? 'My songs is full: delete some to add more.' : '',
+      left > 0 ? `${left} more were left out: add them in another go.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    renderList();
+  });
   $('midi-use').addEventListener('click', () => {
     const track = midi?.file.tracks[Number(trackSel.value)];
     if (!midi || !track) return;
-    const title = (midi.file.title || midi.name || 'MIDI tune').slice(0, 80);
-    const bpm = Math.min(240, Math.max(30, Math.round(midi.file.bpm)));
     try {
       stop();
-      if (track.drum) {
-        const r = midiToRhythm(track, midi.file.ppq, midi.file.beatsPerBar);
-        fill({
-          kind: 'rhythm',
-          title,
-          bpm,
-          profile: 'drum-kit',
-          lanes: r.lanes,
-          stepsPerBeat: r.stepsPerBeat,
-        });
-        midiStatus.textContent = `Read ${r.bars} ${r.bars === 1 ? 'bar' : 'bars'} of drums. Check it above, then save.`;
-      } else {
-        const m = midiToMelody(track, midi.file.ppq);
-        fill({ kind: 'melody', title, bpm, key: m.key, notes: m.notes });
-        midiStatus.textContent =
-          m.kept < m.found
-            ? `Used the first ${m.kept} of ${m.found} notes. Check it above, then save.`
-            : `Read ${m.kept} notes. Check it above, then save.`;
-      }
+      const { song, note } = songFromTrack(midi.file, track, midi.name);
+      fill(song);
+      midiStatus.textContent = `${note} Check it above, then save.`;
       midiStatus.classList.remove('error');
       window.scrollTo({ top: 0 });
     } catch (err) {

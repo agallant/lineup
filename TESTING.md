@@ -378,3 +378,10 @@ Write anything you notice here, or just tell me in the chat:
 - [ ] **Paste a chord sheet** you use: the chords arrive in the right order. If a sheet comes out wrong, send me
       its layout (not the words).
 - [ ] **One or two chords** and **Three chords** in Packs: a good place to start a new strum.
+
+## Words and folders
+
+- [ ] **Words while strumming**: paste a chord sheet with words. They can be read at playing distance and change
+      early enough to sing from.
+- [ ] **Several MIDI files** (iPad): in _Add several at once_, open a folder and choose all of it. The tunes it
+      picks are the tunes.

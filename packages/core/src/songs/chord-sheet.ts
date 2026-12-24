@@ -11,6 +11,8 @@ export interface ChordSheet {
   /** One bar after another: `C | Am,F | G` (chords joined by a comma share a bar). */
   bars: string;
   count: number;
+  /** The words that go with each bar, as many as there are bars; empty where there are none. */
+  words: string[];
   /** Chords that were simplified to one the games can finger, as "Am7b13 → Am7". */
   simplified: string[];
 }
@@ -91,6 +93,57 @@ function bracketed(text: string): string[] {
     });
 }
 
+/** What a line says around its brackets: before the first one, then after each. */
+const outsideBrackets = (text: string): string[] =>
+  text.split('[').map((piece, i) => (i === 0 ? piece : piece.slice(piece.indexOf(']') + 1)));
+
+/** One line of words, without bar lines (which separate the bars) or repeat marks. */
+const tidy = (words: string): string =>
+  words
+    .replaceAll('|', ' ')
+    .split(/\s/)
+    .filter((w) => w !== '' && !TIMES.test(w))
+    .join(' ');
+
+/** The words after each chord of a bracketed line; words before the first chord go with it. */
+function wordsByChord(line: string): string[] {
+  const [before = '', ...after] = outsideBrackets(line);
+  // brackets that are no chord ("[softly]") pass their words to the chord before them
+  const names = bracketed(line);
+  const out: string[] = [];
+  after.forEach((words, i) => {
+    if (readChord(names[i] ?? '') !== null) out.push(words);
+    else if (out.length > 0) out[out.length - 1] += words;
+  });
+  if (out.length > 0) out[0] = `${before} ${out[0]!}`;
+  return out.map(tidy);
+}
+
+/** The words below a line of chords, cut where each chord stands (at the start of the word it is over). */
+function wordsUnder(chordLine: string, below: string): string[] {
+  const under = below.slice(0, MAX_LINE).trimEnd();
+  const isWords =
+    under.trim() !== '' &&
+    !/[[{|]/.test(under) &&
+    setting(under.trim()) === null &&
+    !wordsOf(under).every((w) => isMark(w) || readChord(w) !== null);
+  if (!isWords) return [];
+  const starts: number[] = [];
+  for (const m of chordLine.slice(0, MAX_LINE).matchAll(/\S+/g)) {
+    if (readChord(m[0]) === null) continue;
+    let at = Math.min(m.index, under.length);
+    while (at > 0 && at < under.length && /\S/.test(under[at - 1]!)) at--;
+    starts.push(starts.length === 0 ? 0 : Math.max(at, starts.at(-1)!));
+  }
+  return starts.map((from, i) => tidy(under.slice(from, starts[i + 1])));
+}
+
+/** A bar as it is read: its chords, joined by commas, and the words over it. */
+interface Bar {
+  chords: string;
+  words: string;
+}
+
 /** A setting the sheet states: `{tempo: 96}`, or a line such as "Capo on fret 2" or "Tempo: 96". */
 function setting(line: string): { key: string; value: string; directive: boolean } | null {
   if (line.startsWith('{') && line.endsWith('}')) {
@@ -112,8 +165,8 @@ function setting(line: string): { key: string; value: string; directive: boolean
 
 /**
  * Reads the chords of a song from a chord sheet: ChordPro or bracketed text (`[Am]Hello [F]there`), a
- * line of chords above each line of words, or bars (`| C | Am F | G |`). Words and headings are left
- * out. Where bar lines are written they are kept; elsewhere each chord lasts `barsPerChord` bars (a
+ * line of chords above each line of words, or bars (`| C | Am F | G |`). Words are kept beside the
+ * bars they start in; headings are left out. Where bar lines are written they are kept; elsewhere each chord lasts `barsPerChord` bars (a
  * half puts two in a bar). Null when there are no chords in it.
  */
 export function parseChordSheet(text: string, barsPerChord: 0.5 | 1 | 2 = 1): ChordSheet | null {
@@ -123,6 +176,7 @@ export function parseChordSheet(text: string, barsPerChord: 0.5 | 1 | 2 = 1): Ch
   let beatsPerBar: 3 | 4 = 4;
   const simplified = new Set<string>();
   const bars: string[] = [];
+  const words: string[] = [];
 
   /** The chords among some words, under the names the games use. */
   const named = (words: readonly string[]): string[] =>
@@ -131,31 +185,41 @@ export function parseChordSheet(text: string, barsPerChord: 0.5 | 1 | 2 = 1): Ch
       if (c && !c.exact) simplified.add(`${word} → ${c.name}`);
       return c ? [c.name] : [];
     });
-  /** Chords with no bar lines to go by: each lasts the time asked for. */
-  const spread = (chords: readonly string[]): string[] => {
-    if (barsPerChord === 2) return chords.flatMap((c) => [c, c]);
-    if (barsPerChord === 1) return [...chords];
-    const out: string[] = [];
-    for (let i = 0; i < chords.length; i += 2) out.push(chords.slice(i, i + 2).join(','));
+  /** Chords with no bar lines to go by: each lasts the time asked for, and its words go with it. */
+  const spread = (chords: readonly string[], said: readonly string[]): Bar[] => {
+    const all = chords.map((c, i): Bar => ({ chords: c, words: said[i] ?? '' }));
+    if (barsPerChord === 2) return all.flatMap((b) => [b, { chords: b.chords, words: '' }]);
+    if (barsPerChord === 1) return all;
+    const out: Bar[] = [];
+    for (let i = 0; i < all.length; i += 2) {
+      const pair = all.slice(i, i + 2);
+      out.push({
+        chords: pair.map((b) => b.chords).join(','),
+        words: tidy(pair.map((b) => b.words).join(' ')),
+      });
+    }
     return out;
   };
   /** Chords between bar lines; an empty or `%` bar goes on with the bar before. */
-  const barred = (cells: readonly (readonly string[])[]): string[] => {
-    const out: string[] = [];
-    cells.forEach((words, i) => {
+  const barred = (cells: readonly { chords: readonly string[]; words: string }[]): Bar[] => {
+    const out: Bar[] = [];
+    cells.forEach((cell, i) => {
       const edge = i === 0 || i === cells.length - 1;
+      const marks = cell.chords;
       // the line's edges are not bars of their own, and neither is a repeat mark
-      if ((edge && words.length === 0) || (words.length > 0 && words.every((w) => TIMES.test(w))))
+      if ((edge && marks.length === 0) || (marks.length > 0 && marks.every((w) => TIMES.test(w))))
         return;
-      const chords = named(words.filter((w) => !isMark(w)));
-      const last = out.at(-1) ?? bars.at(-1);
-      if (chords.length > 0) out.push(chords.slice(0, beatsPerBar).join(','));
-      else if (last !== undefined) out.push(last.split(',').at(-1)!);
+      const chords = named(marks.filter((w) => !isMark(w)));
+      const last = out.at(-1)?.chords ?? bars.at(-1);
+      if (chords.length > 0)
+        out.push({ chords: chords.slice(0, beatsPerBar).join(','), words: cell.words });
+      else if (last !== undefined) out.push({ chords: last.split(',').at(-1)!, words: cell.words });
     });
     return out;
   };
 
-  for (const raw of text.slice(0, MAX_TEXT).split('\n')) {
+  const lines = text.slice(0, MAX_TEXT).split('\n');
+  lines.forEach((raw, at) => {
     const line = raw.trim().slice(0, MAX_LINE);
     const brackets = line.includes('[');
     const field = brackets ? null : setting(line);
@@ -166,25 +230,35 @@ export function parseChordSheet(text: string, barsPerChord: 0.5 | 1 | 2 = 1): Ch
       else if ((key === 'tempo' || key === 'bpm') && n >= 30 && n <= 240) bpm = n;
       else if (key === 'capo' && n >= 1 && n <= 11) capo = n;
       else if (key === 'time') beatsPerBar = /^(?:3\/4|6\/8)/.test(value) ? 3 : 4;
-      if (directive || !Number.isNaN(n) || key === 'title') continue;
+      if (directive || !Number.isNaN(n) || key === 'title') return;
     }
-    // what each bar holds; in a bracketed line only the brackets count, the rest is words
+    // what each bar holds; in a bracketed line only the brackets are chords, the rest is words
     const cells = line
       .replace(/‖/g, '|')
       .split('|')
-      .map((cell) => (brackets ? bracketed(cell) : wordsOf(cell.replace(/:/g, ' '))));
-    const chords = cells.flat().filter((w) => !isMark(w));
+      .map((cell) =>
+        brackets
+          ? { chords: bracketed(cell), words: tidy(outsideBrackets(cell).join(' ')) }
+          : { chords: wordsOf(cell.replace(/:/g, ' ')), words: '' },
+      );
+    const chords = cells.flatMap((c) => c.chords).filter((w) => !isMark(w));
     if (brackets) {
-      if (!chords.some((w) => readChord(w) !== null)) continue;
+      if (!chords.some((w) => readChord(w) !== null)) return;
     } else if (chords.length === 0 || !chords.every((w) => readChord(w) !== null)) {
       // a line of words is told from a line of chords by any one word that is not a chord
-      continue;
+      return;
     }
-    const found = cells.length > 1 ? barred(cells) : spread(named(chords));
+    let found: Bar[];
+    if (cells.length > 1) found = barred(cells);
+    else if (brackets) found = spread(named(chords), wordsByChord(line));
+    else found = spread(named(chords), wordsUnder(raw, lines[at + 1] ?? ''));
     const mark = TIMES.exec(wordsOf(line).at(-1) ?? '');
     const times = mark ? Math.min(MAX_REPEAT, Math.max(1, Number(mark[1] ?? mark[2]))) : 1;
-    for (let i = 0; i < times; i++) bars.push(...found);
-  }
+    for (let i = 0; i < times; i++) {
+      bars.push(...found.map((b) => b.chords));
+      words.push(...found.map((b) => b.words));
+    }
+  });
   if (bars.length === 0) return null;
   const kept = bars.slice(0, MAX_SHEET_BARS);
   return {
@@ -194,6 +268,7 @@ export function parseChordSheet(text: string, barsPerChord: 0.5 | 1 | 2 = 1): Ch
     capo,
     bars: kept.join(' | '),
     count: kept.length,
+    words: words.slice(0, kept.length),
     simplified: [...simplified],
   };
 }

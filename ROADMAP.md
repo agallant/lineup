@@ -53,7 +53,7 @@ waits on the ones before it.
 
 Done after the first seven (and Bassline, the bass guitar game, and Keyline, the keyboard game): voice range, staff view with hidden note names, call and response,
 song packs, MIDI in and out, short per-game tips, and Start over in Options. Ideas kept for later, none
-blocking: left-handed layouts (lower priority), more song packs, MIDI folders as packs. (Haptics were considered and dropped: iPad Safari has no vibration API.)
+blocking: left-handed layouts (lower priority), more song packs. (Haptics were considered and dropped: iPad Safari has no vibration API.)
 
 Done most recently (asked for by the user), the practice milestones:
 
@@ -64,7 +64,8 @@ Done most recently (asked for by the user), the practice milestones:
 - **Chord tools** (done): chord sheets into My songs, easier shapes with or without a capo, packs by number of
   chords and a first song in every style.
 
-Ideas left from that list: MIDI folders as packs, and the words of a pasted sheet shown while strumming.
+- **Words and folders** (done): the words of a chord song shown bar by bar, several MIDI files at once into a
+  setlist, and a smaller download.
 
 Before those:
 
