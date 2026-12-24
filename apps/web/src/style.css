@@ -1556,6 +1556,7 @@ h3 {
 
 .skills.songs li {
   grid-template-columns: 1fr 96px 3.2em;
+  overflow-wrap: anywhere;
 }
 
 .skills.songs a {

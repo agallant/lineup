@@ -3,8 +3,12 @@ import { canonicalChordName } from '../chord-theory';
 import { ukuleleHasChord } from '../chords';
 import { strumChart } from '../songs/notation';
 
-/** A drill's id names its two chords, so its scores are kept like any song's: `drill-C~G7`. */
-export const drillId = (a: string, b: string): string => `drill-${a}~${b}`;
+/**
+ * A drill's id names its two chords, spelt the usual way, so its scores are kept like any song's:
+ * `drill-C~G7`. Not every pair makes a drill: `parseDrillId` says whether an id can be played.
+ */
+export const drillId = (a: string, b: string): string =>
+  `drill-${canonicalChordName(a) ?? a}~${canonicalChordName(b) ?? b}`;
 
 /** The two chords of a drill id, or null when it is not one (or names something that is no chord). */
 export function parseDrillId(id: string): { a: string; b: string } | null {
