@@ -1,5 +1,5 @@
 import { escapeHtml } from '../audio';
-import { songHref } from '../collection';
+import { exactSongHref } from '../collection';
 import {
   KnownChordStore,
   chordSongs,
@@ -117,7 +117,7 @@ export const songsScreen: Screen = (root) => {
         });
         return s
           ? [
-              `<li><a class="card" data-suggest="${g.id}" href="${escapeHtml(songHref(s.profileId, s.songId))}"><strong>${escapeHtml(s.title)}</strong>
+              `<li><a class="card" data-suggest="${g.id}" href="${escapeHtml(exactSongHref(s.profileId, s.songId))}"><strong>${escapeHtml(s.title)}</strong>
                 <span>${escapeHtml(s.why)}</span><span>${g.label} · difficulty ${s.rating}</span></a></li>`,
             ]
           : [];
@@ -129,7 +129,7 @@ export const songsScreen: Screen = (root) => {
   const songLink = (s: SongRef): string => {
     const d = describeSong(s, mine);
     return d
-      ? `<a href="${escapeHtml(songHref(s.profileId, s.songId))}">${escapeHtml(d.title)}</a> <span class="muted">${gameOf(s.profileId)?.label ?? ''} · difficulty ${d.rating}</span>`
+      ? `<a href="${escapeHtml(exactSongHref(s.profileId, s.songId))}">${escapeHtml(d.title)}</a> <span class="muted">${gameOf(s.profileId)?.label ?? ''} · difficulty ${d.rating}</span>`
       : '<span class="muted">A song that is no longer here</span>';
   };
   const drawShelf = (): void => {
@@ -160,7 +160,7 @@ export const songsScreen: Screen = (root) => {
         const n = stars.get(s.id);
         return {
           done: (n ?? 0) >= 3,
-          html: `<li class="${n === undefined ? 'new' : n >= 3 ? 'cleared' : ''}"><a href="${escapeHtml(songHref(profileOf(), s.id))}"><span class="stars" aria-label="${n ?? 0} of 3 stars">${starText(n ?? 0)}</span> ${escapeHtml(s.title)}</a></li>`,
+          html: `<li class="${n === undefined ? 'new' : n >= 3 ? 'cleared' : ''}"><a href="${escapeHtml(exactSongHref(profileOf(), s.id))}"><span class="stars" aria-label="${n ?? 0} of 3 stars">${starText(n ?? 0)}</span> ${escapeHtml(s.title)}</a></li>`,
         };
       }),
     );
@@ -253,7 +253,7 @@ export const songsScreen: Screen = (root) => {
           return d
             ? [
                 {
-                  href: songHref(s.profileId, s.songId),
+                  href: exactSongHref(s.profileId, s.songId),
                   title: d.title,
                   label: '',
                   profileId: s.profileId,
