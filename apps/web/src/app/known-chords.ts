@@ -7,6 +7,7 @@ import {
   type Chart,
   type KeyValueStore,
 } from '@lineup/core';
+import { Kept } from './kept';
 import type { BestScore } from './scores';
 import type { Skill } from './skills';
 
@@ -23,34 +24,34 @@ const CLEARED = 0.8;
 const SKILL_NOTES = 16;
 const SKILL_ACCURACY = 0.85;
 
+function sanitize(raw: unknown): KnownOverrides {
+  const out: KnownOverrides = { ukulele: {}, guitar: {} };
+  if (typeof raw !== 'object' || raw === null) return out;
+  for (const i of ['ukulele', 'guitar'] as const) {
+    const marks = (raw as Record<string, unknown>)[i];
+    if (typeof marks !== 'object' || marks === null) continue;
+    for (const [name, v] of Object.entries(marks))
+      if (typeof v === 'boolean' && canonicalChordName(name) !== null) out[i][name] = v;
+  }
+  return out;
+}
+
 /** The chords marked by hand, kept on this device. */
 export class KnownChordStore {
-  constructor(private readonly store: KeyValueStore | null) {}
+  private readonly kept: Kept<KnownOverrides>;
+
+  constructor(store: KeyValueStore | null) {
+    this.kept = new Kept(store, KEY, sanitize);
+  }
 
   get(): KnownOverrides {
-    const out: KnownOverrides = { ukulele: {}, guitar: {} };
-    try {
-      const raw = JSON.parse(this.store?.getItem(KEY) ?? 'null') as Record<string, unknown> | null;
-      for (const i of ['ukulele', 'guitar'] as const) {
-        const marks = raw?.[i];
-        if (typeof marks !== 'object' || marks === null) continue;
-        for (const [name, v] of Object.entries(marks))
-          if (typeof v === 'boolean' && canonicalChordName(name) !== null) out[i][name] = v;
-      }
-    } catch {
-      // damaged or blocked storage: nothing is marked
-    }
-    return out;
+    return this.kept.read();
   }
 
   set(instrument: ChordInstrument, chord: string, known: boolean): void {
     const all = this.get();
     all[instrument][chord] = known;
-    try {
-      this.store?.setItem(KEY, JSON.stringify(all));
-    } catch {
-      // storage blocked: the mark is lost, which only changes suggestions
-    }
+    this.kept.write(all);
   }
 }
 
