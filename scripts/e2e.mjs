@@ -6,7 +6,7 @@
 // Runs in CI as its own job (E2E workflow; Playwright is a dev dependency) and locally with
 // `npm run e2e` after `npm run build`. Exits non-zero if anything fails.
 //
-//   node scripts/e2e.mjs [demo|wind-demo|flute|exercises|melody|random-hits|variation|target|home|tuner|chords|listen|ear|free|tour|call|packs|staff|bass|keys|loop|insights|practice|songs|capo|step|guitar|metronome|ux|responsive|picker|install|backing|duet|a11y|maker|learn|strum-demo|strum-picking|strum-live|offline|calibrate|live|bleed|beat-demo|beat-live|beat-leak|all] [--shots <dir>]
+//   node scripts/e2e.mjs [demo|wind-demo|flute|exercises|melody|random-hits|variation|target|home|tuner|chords|listen|ear|free|tour|call|packs|staff|bass|keys|loop|interrupt|insights|practice|songs|capo|step|guitar|metronome|ux|responsive|picker|install|backing|duet|a11y|maker|learn|strum-demo|strum-picking|strum-live|offline|calibrate|live|bleed|beat-demo|beat-live|beat-leak|all] [--shots <dir>]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1452,6 +1452,101 @@ const scenarios = {
         ['60', '62', '64', '65'].every((n) => tallies[`note|keyboard|${n}`]?.[0] === 2),
         'insights: the notes played are counted, a song left unplayed is not',
       );
+    });
+  },
+
+  async interrupt() {
+    console.log('\n# Interruptions: a microphone song survives a locked screen and a phone call');
+    await session(fixtures.sung, async (page) => {
+      // keep hold of the app's audio, to take it away the way a phone does
+      await page.addInitScript(() => {
+        const Real = window.AudioContext;
+        window.AudioContext = class extends Real {
+          constructor(...args) {
+            super(...args);
+            window.__audio = this;
+          }
+        };
+        window.__setHidden = (hidden) => {
+          Object.defineProperty(document, 'visibilityState', {
+            configurable: true,
+            get: () => (hidden ? 'hidden' : 'visible'),
+          });
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+      });
+      await page.goto(URL_BASE + '#/sing');
+      await pickSong(page, 'singline-scale');
+      await page.check('[data-id=opt-debug]');
+      await page.click('[data-id=play]');
+      const hears = () =>
+        page.waitForFunction(
+          () =>
+            /C4/.test(document.querySelector('[data-id=debug]')?.textContent ?? '') &&
+            document.querySelector('[data-id=paused]').hidden,
+          null,
+          { timeout: 15000 },
+        );
+      const clock = () => page.evaluate(() => window.__audio.currentTime);
+      const state = () => page.evaluate(() => window.__audio.state);
+      const clear = () =>
+        page.$eval('[data-id=debug]', (e) => {
+          e.textContent = '';
+        });
+      await hears();
+      await page.evaluate(() => window.__setHidden(true));
+      await page.waitForSelector('[data-id=paused]:visible');
+      await page.waitForTimeout(300);
+      const held = await clock();
+      await page.waitForTimeout(1200);
+      check(
+        (await clock()) === held && (await state()) === 'suspended',
+        'interrupt: hiding the page stops the song clock',
+      );
+      await page.evaluate(() => window.__setHidden(false));
+      await page.waitForTimeout(300);
+      check(
+        await page.isVisible('[data-id=paused]'),
+        'interrupt: coming back waits for a tap, it does not start by itself',
+      );
+      await clear();
+      await page.click('[data-id=resume-play]');
+      await hears();
+      check((await clock()) > held, 'interrupt: after Resume the microphone hears the note again');
+      // a call: the system stops the audio, and refuses to give it back until the call is over
+      await page.evaluate(() => {
+        const a = window.__audio;
+        a.resume = () => new Promise(() => undefined);
+        void a.suspend();
+      });
+      await page.waitForSelector('[data-id=resume-play]:visible');
+      check(true, 'interrupt: a call pauses the song');
+      await page.click('[data-id=resume-play]');
+      await page.waitForSelector('[data-id=paused] .count');
+      await page.waitForSelector('[data-id=resume-play]:visible', { timeout: 6000 });
+      check(
+        (await state()) === 'suspended',
+        'interrupt: Resume during the call offers Resume again instead of pretending to play',
+      );
+      await page.evaluate(() => {
+        delete window.__audio.resume;
+      });
+      await clear();
+      await page.click('[data-id=resume-play]');
+      await hears();
+      check(
+        (await state()) === 'running',
+        'interrupt: after the call the song and microphone go on',
+      );
+      // stopping while paused must leave the microphone alive for the set-up page
+      await page.click('[data-id=pause]');
+      await page.click('[data-id=stop]');
+      await page.waitForFunction(
+        () => document.querySelector('[data-id=note]')?.textContent?.includes('C4'),
+        null,
+        { timeout: 10000 },
+      );
+      check(true, 'interrupt: Stop while paused leaves the microphone listening');
     });
   },
 
