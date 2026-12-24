@@ -12,6 +12,8 @@ import {
   chordShapesFor,
   chordSongId,
   defaultOffsetFromLatencies,
+  easierShapes,
+  transposeChords,
   generateChordSong,
   generateGroove,
   generateMelody,
@@ -89,6 +91,7 @@ import { mountLoopControls } from '../loop-controls';
 import { LoopRun, loopLabel, showLoopResults } from '../loop-run';
 import { guardPlay, type PlayGuard } from '../play-guard';
 import { SkillStore } from '../skills';
+import { CapoStore, capoValue, parseCapo } from '../capo';
 import { mountSongActions } from '../song-actions';
 import { UserSongStore, userSongsFor } from '../user-songs';
 import { starsBySong } from '../scoreboard';
@@ -180,6 +183,7 @@ const setup = (c: HitScreenConfig) => `
     <p data-id="mode-note"></p>
     <p data-id="song-info"></p>
     <p class="muted" data-id="chord-shapes" hidden></p>
+    <div class="row" data-id="easier-row" hidden><label>Shapes <select data-id="easier"></select></label></div>
     <p data-id="best"></p>
     <div data-id="song-actions"></div>
   </section>
@@ -295,6 +299,7 @@ export const createHitScreen =
     const scores = new ScoreStore(safeLocalStorage());
     const progress = new ProgressStore(safeLocalStorage());
     const skills = new SkillStore(safeLocalStorage());
+    const capos = new CapoStore(safeLocalStorage());
     const mine = new UserSongStore(safeLocalStorage());
     const models = new TimbreModelStore(() => safeLocalStorage() ?? undefined);
 
@@ -484,10 +489,11 @@ export const createHitScreen =
         songEntry().id,
         `${c.strum || c.plucked ? `x${settings.get().speed}${c.strum && settings.get().checkChords ? '+chords' : ''}${c.strum && pitchMode() ? '+pitch' : ''}` : ''}${
           settings.get().variation === 'original' ? '' : `|${settings.get().variation}`
-        }${partIdx >= 0 ? `|part${partIdx + 1}` : ''}${settings.get().stepMode ? '|step' : ''}${listening() ? `|echo${blind() ? '|blind' : ''}` : ''}${calling() ? '|call' : ''}`,
+        }${capo() ? `|capo${capo()!.capo}` : ''}${partIdx >= 0 ? `|part${partIdx + 1}` : ''}${settings.get().stepMode ? '|step' : ''}${listening() ? `|echo${blind() ? '|blind' : ''}` : ''}${calling() ? '|call' : ''}`,
       );
     const refreshSong = () => {
       syncParts();
+      syncShapes();
       // a random song has no fixed title to find in the menu: say which one this is
       const chart = songChart();
       S('pitch-opt').hidden = !(c.strum && isPluckChart(wholeSong()));
@@ -675,11 +681,18 @@ export const createHitScreen =
 
     /** Strumline with chord checking on: the analyzer is told which chords the song uses. */
     const wantChords = () => c.strum === true && settings.get().checkChords;
-    const analyzerExtras = () =>
-      wantChords() ? { chords: chordShapesFor(profile, chartChords(songChart())) } : {};
+    const analyzerExtras = (lift = capoLift()) => {
+      if (!wantChords()) return {};
+      const shapes = chordShapesFor(profile, chartChords(songChart()));
+      return {
+        chords: Object.fromEntries(
+          Object.entries(shapes).map(([name, midis]) => [name, midis.map((m) => m + lift)]),
+        ),
+      };
+    };
     /** What the running analyzer was built for; when it changes the mic must be reopened. */
     const analyzerKey = () =>
-      `${profile.id}|${wantChords() ? chartChords(songChart()).join(',') : ''}`;
+      `${profile.id}|${wantChords() ? `${capoLift()}:${chartChords(songChart()).join(',')}` : ''}`;
 
     const openMicSession = async (): Promise<MicSession | null> => {
       const forKey = analyzerKey();
@@ -1008,7 +1021,8 @@ export const createHitScreen =
         ctx,
         clock,
         [
-          ...planAllBacking(chart, {
+          // with a capo on, the music sounds the chords that ring, not the shapes held
+          ...planAllBacking(transposeChords(chart, capoLift()), {
             metronome: opts.metronome,
             guideTone: false,
             accompaniment: c.plucked ? 'off' : settings.get().accompaniment,
@@ -1297,9 +1311,51 @@ export const createHitScreen =
 
     /** The chosen song at its own tempo. */
     const wholeSong = (): Chart => {
+      const chosen = capo();
+      return chosen ? transposeChords(writtenSong(), -chosen.capo) : writtenSong();
+    };
+    /** The song in the chords it is written in, before any easier shapes are chosen. */
+    const writtenSong = (): Chart => {
       const entry = songEntry();
       return varyChart(entry.chart, settings.get().variation, hashSeed(entry.id));
     };
+    /** The easier shapes chosen for this song, or null for the shapes as written. */
+    const capo = () => (c.strum ? capos.get(profile.id, songEntry().id) : null);
+    /** How far a capo raises what the strings sound (the shapes stay the same). */
+    const capoLift = (): number => (capo()?.on ? capo()!.capo : 0);
+    const easierSel = S<HTMLSelectElement>('easier');
+    /** Offers the capo positions that make this song's chords easier on this instrument. */
+    const syncShapes = () => {
+      const offers = c.strum ? easierShapes(writtenSong(), profile.id) : [];
+      const chosen = capo();
+      S('easier-row').hidden = offers.length === 0 && !chosen;
+      if (S('easier-row').hidden) return;
+      const written = chartChords(writtenSong());
+      const names = (list: readonly string[]) =>
+        `${list.slice(0, 6).join(' ')}${list.length > 6 ? '…' : ''}`;
+      easierSel.replaceChildren(new Option(`As written: ${names(written)}`, ''));
+      // a choice made before stays on the menu even if it is no longer among the best
+      const frets = [...new Set([...offers.map((e) => e.capo), ...(chosen ? [chosen.capo] : [])])];
+      for (const fret of frets) {
+        const shapes = names(chartChords(transposeChords(writtenSong(), -fret)));
+        easierSel.add(
+          new Option(`Capo ${fret}: ${shapes} (same key)`, capoValue({ capo: fret, on: true })),
+        );
+        easierSel.add(
+          new Option(
+            `No capo: ${shapes} (sounds ${fret} lower)`,
+            capoValue({ capo: fret, on: false }),
+          ),
+        );
+      }
+      easierSel.value = capoValue(chosen);
+    };
+    easierSel.addEventListener('change', () => {
+      capos.set(profile.id, songEntry().id, parseCapo(easierSel.value));
+      refreshSong();
+      // other shapes, or the same ones sounding higher: an open mic must listen for those
+      void reopenMicIfNeeded();
+    });
     const songEntry = () => {
       const random = randomEntry();
       const songs = menuSongs();
@@ -1519,7 +1575,8 @@ export const createHitScreen =
         );
         if (disposed) return;
         const synth = await openSyntheticInput(perf.signal, perf.sampleRate, {
-          analyzer: analyzerOptionsFromProfile(profile, analyzerExtras()),
+          // the synthetic player holds the shapes with no capo on
+          analyzer: analyzerOptionsFromProfile(profile, analyzerExtras(0)),
           listen: true,
         });
         if (disposed) {

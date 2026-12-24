@@ -176,7 +176,7 @@ All of this stays on the device (browser storage); nothing is sent anywhere.
   to practise reading the staff.
 - **Call and response** (Beatline): each bar of a rhythm is ticked out and then asked of you, bar by
   bar, instead of the whole rhythm at once. It replaces _Listen first_ (one at a time).
-- **Song packs** (`#/packs`): themed sets across all the games (campfire, lullabies, waltz time,
+- **Song packs** (`#/packs`): themed sets across all the games (campfire, one or two chords, three chords, a first song in every style, lullabies, waltz time,
   pentatonic calm, rhythm kitchen, a gentle start, beyond the white notes, challenge), each song opening
   in its game; your own songs can be shared as a pack from My songs.
 - **MIDI** (My songs): open a `.mid` file and pick a track to turn it into a melody or a drum-kit
@@ -219,6 +219,12 @@ All of this stays on the device (browser storage); nothing is sent anywhere.
   know; a shelf of songs you are **working on**; what your chords open (every song playable with them, and which
   one new chord would open the most); and **setlists** to play through in order. _Work on this_ and _Add to..._
   sit under the song on every set-up page.
+- **Easier shapes** (Strumline): when a capo or another key would make a song's chords clearly easier on your
+  instrument, _Shapes_ under the song offers the best few: with the capo on (same key, and chord checking and
+  the play-along music follow the capo) or without (the song sounds lower). Remembered per song.
+- **Chord sheets** (My songs): paste a sheet with chords in brackets (`[Am]`), on a line above the words, or
+  between bar lines, and it becomes a song to strum. Repeats (`x2`), a title, tempo and capo are read; chords
+  the games do not know are made simpler and listed; the words are not kept. `Am,F` puts two chords in a bar.
 - **Insights** (`#/insights`): this week against last, the songs that improved, the chord changes that slow
   you down (each with a **Drill it** button that opens a change drill), accuracy per chord and note over the
   last four weeks, and each song's recent runs.

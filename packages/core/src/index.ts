@@ -20,3 +20,4 @@ export * from './timbre';
 export * from './types';
 export * from './validate';
 export * from './wind-instruments';
+export * from './chord-key';

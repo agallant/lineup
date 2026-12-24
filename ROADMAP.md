@@ -61,6 +61,10 @@ Done most recently (asked for by the user), the practice milestones:
   auto-pause, hit words, phrase-by-phrase results, per-chord and per-song statistics with change drills.
 - **Song path and guided practice** (done): suggested next songs, chord unlocks, a working-on shelf, setlists,
   and 10 or 20 minute sessions with their own streak.
+- **Chord tools** (done): chord sheets into My songs, easier shapes with or without a capo, packs by number of
+  chords and a first song in every style.
+
+Ideas left from that list: MIDI folders as packs, and the words of a pasted sheet shown while strumming.
 
 Before those:
 

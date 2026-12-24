@@ -6,7 +6,7 @@
 // Runs in CI as its own job (E2E workflow; Playwright is a dev dependency) and locally with
 // `npm run e2e` after `npm run build`. Exits non-zero if anything fails.
 //
-//   node scripts/e2e.mjs [demo|wind-demo|flute|exercises|melody|random-hits|variation|target|home|tuner|chords|listen|ear|free|tour|call|packs|staff|bass|keys|loop|insights|practice|songs|step|guitar|metronome|ux|responsive|picker|install|backing|duet|a11y|maker|learn|strum-demo|strum-picking|strum-live|offline|calibrate|live|bleed|beat-demo|beat-live|beat-leak|all] [--shots <dir>]
+//   node scripts/e2e.mjs [demo|wind-demo|flute|exercises|melody|random-hits|variation|target|home|tuner|chords|listen|ear|free|tour|call|packs|staff|bass|keys|loop|insights|practice|songs|capo|step|guitar|metronome|ux|responsive|picker|install|backing|duet|a11y|maker|learn|strum-demo|strum-picking|strum-live|offline|calibrate|live|bleed|beat-demo|beat-live|beat-leak|all] [--shots <dir>]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1627,6 +1627,77 @@ const scenarios = {
       check(
         /0 of 2 played/.test(await text(page, 'done-line')),
         'songs: End sums the setlist up and earns no practice day',
+      );
+    });
+  },
+
+  async capo() {
+    console.log('\n# Easier shapes and pasted chord sheets');
+    await session(fixtures.strums, async (page) => {
+      await page.goto(URL_BASE + '#/make');
+      await page.fill(
+        '[data-id=paste]',
+        '{title: Test Sheet}\n[Verse]\nEb          Cm\nWords go over here\n[Ab]more [Bb]words',
+      );
+      await page.click('[data-id=read-paste]');
+      check(
+        /Read .Test Sheet.*4 bars of chords/.test(await text(page, 'paste-status')) &&
+          (await page.inputValue('[data-id=bars]')) === 'Eb | Cm | Ab | Bb',
+        `paste: ${await text(page, 'paste-status')}`,
+      );
+      await page.click('[data-move-chords="1"]');
+      check(
+        (await page.inputValue('[data-id=bars]')) === 'E | C#m | A | B',
+        'paste: the chords can be moved to another key',
+      );
+      await page.click('[data-move-chords="-1"]');
+      await shot(page, 'paste');
+      await page.click('[data-id=save]');
+      const id = await page.evaluate(
+        () => JSON.parse(localStorage.getItem('lineup.songs.v1'))[0].id,
+      );
+      await page.goto(URL_BASE + `#/strum?song=${id}`);
+      await page.waitForSelector('[data-id=easier]:visible');
+      const menu = await page.$$eval('[data-id=easier] option', (o) => o.map((x) => x.textContent));
+      check(
+        menu.some((m) => /^Capo 3: C Am F G \(same key\)$/.test(m)),
+        `capo: easier shapes are offered (${menu.join(' / ')})`,
+      );
+      await page.selectOption('[data-id=easier]', 'c3');
+      check(
+        /C · Am · F · G/.test(await text(page, 'chord-shapes')),
+        'capo: the song shows the shapes to hold',
+      );
+      await shot(page, 'capo');
+      await page.reload();
+      await page.waitForSelector('[data-id=easier]:visible');
+      check(
+        (await page.inputValue('[data-id=easier]')) === 'c3',
+        'capo: the choice is remembered for the song',
+      );
+      // playing the easier shapes with no capo on, the microphone hears plain C, Am, F and G
+      const heard = async () => {
+        await page.click('[data-id=mic-start]');
+        await page.evaluate(() => (document.querySelector('[data-id=monitor-box]').open = true));
+        const names = [];
+        for (let i = 0; i < 28; i++) {
+          await page.waitForTimeout(250);
+          const m = /strum {2}chord (\S+)/.exec(await text(page, 'monitor'));
+          if (m) names.push(m[1]);
+        }
+        return new Set(names);
+      };
+      await page.check('[data-id=opt-chords]');
+      await page.selectOption('[data-id=easier]', 'n3');
+      const plain = await heard();
+      check(
+        ['C', 'F', 'G'].filter((n) => plain.has(n)).length >= 2,
+        `capo: with no capo the shapes are heard as they are (${[...plain].join(', ')})`,
+      );
+      await page.selectOption('[data-id=easier]', '');
+      check(
+        /E♭|Eb/.test(await text(page, 'chord-shapes')),
+        'capo: As written brings the first chords back',
       );
     });
   },

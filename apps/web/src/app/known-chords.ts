@@ -75,8 +75,8 @@ export function knownChords(
     const own =
       profileId === 'ukulele-strum' ? 'ukulele' : guitarFamily(profileId) ? 'guitar' : null;
     if (own !== instrument || (best.bestAccuracy ?? best.accuracy) < CLEARED) continue;
-    // one phrase, an easier version or an untimed run does not show the whole song's chords
-    if (variant.some((v) => /^(part\d+|easier|mixed|step)$/.test(v))) continue;
+    // one phrase, an easier version, other shapes or an untimed run does not show the whole song's chords
+    if (variant.some((v) => /^(part\d+|capo\d|easier|mixed|step)$/.test(v))) continue;
     try {
       for (const c of songChords(getSong(songId))) known.add(c);
     } catch {

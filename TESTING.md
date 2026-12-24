@@ -369,3 +369,12 @@ Write anything you notice here, or just tell me in the chat:
 - [ ] **The practice bar** on the iPad and a phone: out of the way, and gone while a song is on the stage.
 - [ ] **Your songs**: tick the chords you know. Do the suggested song and "one chord away" make sense?
 - [ ] **A setlist** of three songs from two different games plays through in order.
+
+## Chord tools
+
+- [ ] **Easier shapes with a capo** (guitar or ukulele, chord checking on): the chords you strum are recognised
+      with the capo on, and the play-along music is in tune with you.
+- [ ] **Easier shapes without a capo**: the music and the chord names agree with what you play.
+- [ ] **Paste a chord sheet** you use: the chords arrive in the right order. If a sheet comes out wrong, send me
+      its layout (not the words).
+- [ ] **One or two chords** and **Three chords** in Packs: a good place to start a new strum.
