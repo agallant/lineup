@@ -91,11 +91,13 @@ describe('SkillStore', () => {
       strums(['C'], () => ({ credit: 1, ms: 0 })),
       now,
     );
+    // meanwhile another tab saves a play of its own
+    new SkillStore(store).recordSong('voice', 'other', { accuracy: 1, speed: 1 }, now);
     full = false;
     s.recordSong('bass', 'x', { accuracy: 1, speed: 1 }, now);
     const again = new SkillStore(store);
     expect(again.skills('chord', now)).toHaveLength(1);
-    expect(again.songs()).toHaveLength(1);
+    expect(again.songs().map((x) => x.songId)).toEqual(['x', 'other']);
   });
   it('ignores a song left playing to an empty room', () => {
     const s = new SkillStore(memory());

@@ -6,6 +6,8 @@ const KEY = 'lineup.skills.v1';
 const MAX_WEEKS = 12;
 const MAX_KEYS_PER_WEEK = 400;
 const MAX_SONGS = 150;
+/** Unsaved changes kept while storage refuses writes. */
+const MAX_PENDING = 500;
 /** Runs kept per song, enough to see whether it is getting better. */
 export const MAX_RUNS = 12;
 
@@ -124,8 +126,8 @@ export function tallyJudgments(
 /** How each chord, chord change, note and song has gone lately, kept on this device. */
 export class SkillStore {
   private value: State;
-  /** Storage refused the last write, so what is in memory is newer than what is stored. */
-  private unsaved = false;
+  /** Changes storage has refused so far, to make again on top of whatever it holds by then. */
+  private pending: ((state: State) => void)[] = [];
 
   constructor(private readonly store: KeyValueStore | null) {
     this.value = this.read();
@@ -135,19 +137,20 @@ export class SkillStore {
   record(profileId: string, judgments: readonly Judgment[], now = new Date()): void {
     // nothing heard at all: the player walked away, which says nothing about their playing
     if (judgments.every((j) => j.reason === 'no-input')) return;
-    this.catchUp();
-    const week = weekStart(now);
-    const tallies = (this.value.weeks[week] ??= {});
-    for (const [k, t] of Object.entries(tallyJudgments(profileId, judgments))) {
-      if (!tallies[k] && Object.keys(tallies).length >= MAX_KEYS_PER_WEEK) continue;
-      tallies[k] = add(tallies[k], t);
-    }
-    this.value.weeks = Object.fromEntries(
-      Object.entries(this.value.weeks)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .slice(-MAX_WEEKS),
-    );
-    this.write();
+    const judged = tallyJudgments(profileId, judgments);
+    this.change((state) => {
+      const week = weekStart(now);
+      const tallies = (state.weeks[week] ??= {});
+      for (const [k, t] of Object.entries(judged)) {
+        if (!tallies[k] && Object.keys(tallies).length >= MAX_KEYS_PER_WEEK) continue;
+        tallies[k] = add(tallies[k], t);
+      }
+      state.weeks = Object.fromEntries(
+        Object.entries(state.weeks)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .slice(-MAX_WEEKS),
+      );
+    });
   }
 
   /** Files a whole-song run, for the song's line on the insights page. */
@@ -158,13 +161,13 @@ export class SkillStore {
     now = new Date(),
   ): void {
     if (run.accuracy <= 0) return;
-    this.catchUp();
-    const key = `${profileId}|${songId}`;
-    const runs = [...(this.value.songs[key] ?? []), { day: dayKey(now), ...run }].slice(-MAX_RUNS);
-    const others = Object.entries(this.value.songs).filter(([k]) => k !== key);
-    // the song played last goes to the end, so the ones left longest are the ones dropped
-    this.value.songs = Object.fromEntries([...others, [key, runs] as const].slice(-MAX_SONGS));
-    this.write();
+    this.change((state) => {
+      const key = `${profileId}|${songId}`;
+      const runs = [...(state.songs[key] ?? []), { day: dayKey(now), ...run }].slice(-MAX_RUNS);
+      const others = Object.entries(state.songs).filter(([k]) => k !== key);
+      // the song played last goes to the end, so the ones left longest are the ones dropped
+      state.songs = Object.fromEntries([...others, [key, runs] as const].slice(-MAX_SONGS));
+    });
   }
 
   /** The runs of every song, the song played last first. */
@@ -213,18 +216,22 @@ export class SkillStore {
       .sort((a, b) => b.n - a.n);
   }
 
-  /** Picks up what another tab saved, unless this one holds plays it could not save. */
-  private catchUp(): void {
-    if (this.store && !this.unsaved) this.value = this.read();
-  }
-
-  private write(): void {
+  /**
+   * Makes a change on top of what is stored now, which may hold another tab's plays, together with any
+   * earlier changes that could not be saved.
+   */
+  private change(make: (state: State) => void): void {
+    const todo = [...this.pending, make].slice(-MAX_PENDING);
+    if (this.store) {
+      this.value = this.read();
+      for (const f of todo) f(this.value);
+    } else make(this.value);
     try {
       this.store?.setItem(KEY, JSON.stringify(this.value));
-      this.unsaved = false;
+      this.pending = [];
     } catch {
-      this.unsaved = true;
-      // private window / quota: the insights last for this visit
+      // private window / quota: kept in memory, and tried again with the next play
+      this.pending = todo;
     }
   }
 

@@ -51,10 +51,13 @@ export function guardPlay(o: {
   let paused = false;
   let ended = false;
   let countdown: ReturnType<typeof setTimeout> | undefined;
+  /** Counts pauses and resumes: audio that wakes late, for an earlier attempt, must not start the song. */
+  let attempt = 0;
 
   const pause = (): void => {
     if (ended) return;
     clearTimeout(countdown);
+    attempt++;
     if (!paused) o.onPause?.();
     paused = true;
     button.textContent = 'Resume';
@@ -66,6 +69,7 @@ export function guardPlay(o: {
   const resume = (): void => {
     if (ended || !paused) return;
     clearTimeout(countdown);
+    const mine = ++attempt;
     // iOS only lets a tap start audio: wake it now, then hold it still for the count
     void ctx
       .resume()
@@ -79,6 +83,7 @@ export function guardPlay(o: {
           .catch(() => undefined)
           .then(() => {
             if (ended || !paused || ctx.state !== 'running') return;
+            if (mine !== attempt) return void ctx.suspend().catch(() => undefined);
             clearTimeout(countdown);
             paused = false;
             panel.hidden = true;

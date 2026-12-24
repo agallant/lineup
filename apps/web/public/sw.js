@@ -10,10 +10,11 @@ const PATIENCE_MS = 3000;
 // Script and style names change with every build, so old builds would pile up: once everything the
 // page listed is stored, this app's other built files go. Previews share the origin's storage, so
 // only files under this worker's own scope are touched, and never a preview's from the live site.
-// Another open tab may still be running an older build, so nothing goes while there is one.
-async function dropOldBuilds(cache, keep) {
+// Another open tab may still be running an older build, so files only go when the page that sent the
+// list is the one window open (it may have closed meanwhile, leaving just the older one).
+async function dropOldBuilds(cache, keep, sender) {
   const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  if (open.length > 1) return;
+  if (open.length !== 1 || open[0].id !== sender) return;
   const assets = new URL('./assets/', self.location.href).href;
   const wanted = new Set(keep.map((u) => new URL(u, self.location.href).href));
   for (const req of await cache.keys()) {
@@ -44,7 +45,7 @@ self.addEventListener('message', (event) => {
         ),
       );
       // a visit that could not fetch everything (offline, a deploy half way) keeps what there is
-      if (stored.every(Boolean)) await dropOldBuilds(cache, urls);
+      if (stored.every(Boolean)) await dropOldBuilds(cache, urls, event.source?.id);
     }),
   );
 });
