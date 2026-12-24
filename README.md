@@ -29,7 +29,8 @@ Home Screen**.
 
 **Offline:** after one visit the app starts without a network (a service worker keeps a copy of the
 files the page used, including the audio worklet, and still prefers the network when there is one,
-so new deploys show up straight away).
+so new deploys show up straight away; when a connection hangs, the kept copy is used after three seconds).
+Files of older builds are cleared once a new one is stored.
 
 **Scores:** each song keeps its best score on this device, per scoring level (Singline, Windline)
 or per practice speed and chord checking (Strumline). The results screen says "New best!" or shows
@@ -200,6 +201,18 @@ All of this stays on the device (browser storage); nothing is sent anywhere.
   song's ladder; the results show which rungs are cleared, and climbing a whole ladder earns a trophy.
   Interval singing (fourths, fifths, octaves with _Listen first_) and the chord-change drills are
   exercises in the song menus.
+- **Loop a few bars** (every timed game): choose a bar range and a starting speed; the bars repeat with a
+  count-in, go up a step after a few clean passes in a row (90% or better), and ease back after three rough
+  ones. After a song, _Phrase by phrase_ shows how each phrase went and offers to loop the weakest. A loop
+  counts as one easy play for XP and its full length as practice time.
+- **Pause**: stops the song, the clicks, the music and the listening at the same instant, and counts back in.
+  It also pauses by itself when the page is hidden or a call takes the audio, and the screen stays awake
+  while a song plays.
+- **Hit words**: Perfect, Early, Late, or what went wrong, flash over the stage, with a cheer for a long run
+  (Options turns them off).
+- **Insights** (`#/insights`): this week against last, the songs that improved, the chord changes that slow
+  you down (each with a **Drill it** button that opens a change drill), accuracy per chord and note over the
+  last four weeks, and each song's recent runs.
 - **Practice goal**: pick minutes per week in Options; the home menu and scoreboard show the last
   seven and fourteen days.
 - **Up next** (home): a card pointing at the open step of the learning path you played most recently.

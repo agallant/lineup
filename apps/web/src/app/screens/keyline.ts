@@ -6,6 +6,7 @@ import {
   letterGrade,
   midiToFrequency,
   rescaleChart,
+  sliceBars,
   songsFor,
   type Chart,
 } from '@lineup/core';
@@ -34,6 +35,12 @@ import { ProgressStore } from '../progress';
 import { closeAudio } from '../audio';
 import type { Screen } from '../router';
 import { ScoreStore, describeBest, scoreKey } from '../scores';
+import { mountFeedback } from '../game/feedback';
+import { sectionsHtml } from '../game/sections';
+import { mountLoopControls } from '../loop-controls';
+import { LoopRun, loopLabel, showLoopResults } from '../loop-run';
+import { guardPlay, type PlayGuard } from '../play-guard';
+import { SkillStore } from '../skills';
 import { starsBySong } from '../scoreboard';
 import { SettingsStore, nextSpeed, safeLocalStorage } from '../settings';
 import {
@@ -97,6 +104,7 @@ const TEMPLATE = `
       </label>
       <p>Keys and MIDI have almost no delay of their own, so this starts at 0. If your presses count too early, move it below 0; too late, above 0. Bluetooth speakers may need a little.</p>
     </section>
+    <section class="panel" data-id="loop-box"></section>
     <div class="row">
       <button data-id="play" class="primary">Play</button>
       <button data-id="demo">Watch auto-play demo</button>
@@ -140,11 +148,15 @@ const PLAY = `
     <div><span class="label">Score</span> <strong data-id="score">0</strong></div>
     <div><span class="label">Combo</span> <strong data-id="combo">0</strong> <small data-id="mult"></small></div>
     <div><span class="label">Accuracy</span> <strong data-id="acc">–</strong></div>
+    <button data-id="pause">Pause</button>
     <button data-id="stop">Stop</button>
   </div>
+  <p class="loop-label" data-id="loop-label" role="status" hidden></p>
   <div class="stage-wrap">
     <canvas class="stage" data-id="stage" role="img" aria-label="The song: notes falling onto a piano keyboard. Press the keys as the notes reach them."></canvas>
     <div class="overlay" data-id="overlay" aria-live="assertive"></div>
+    <div class="hit-text" data-id="hit-text" aria-hidden="true"></div>
+    <div class="paused" data-id="paused" hidden></div>
   </div>
   <p class="muted" data-id="keys-hint"></p>
 `;
@@ -206,6 +218,7 @@ export const keylineScreen: Screen = (root) => {
   const settings = new SettingsStore(store);
   const scores = new ScoreStore(store);
   const progress = new ProgressStore(store);
+  const skills = new SkillStore(store);
   const mine = new UserSongStore(store);
   const profile = getProfile(PROFILE_ID);
 
@@ -296,7 +309,9 @@ export const keylineScreen: Screen = (root) => {
   });
   // the song last played, else (for a new player) the first step of the learning path
   rebuild(settings.get().songs[SONG_KEY] ?? null, true);
+  const loopBox = mountLoopControls($('loop-box'), store, () => entry().chart);
   const refreshSong = () => {
+    loopBox.sync(entry().id);
     $('song-info').textContent = songSummary(entry().chart);
     $('best').textContent = describeBest(scores.best(bestKey()));
   };
@@ -358,23 +373,32 @@ export const keylineScreen: Screen = (root) => {
 
   // ------------------------------------------------------------------ play
 
+  let guard: PlayGuard | null = null;
   const stopPlay = () => {
+    guard?.dispose();
+    guard = null;
     cancelAnimationFrame(playRaf);
     backing?.stop();
     backing = null;
     keyHandler = null;
   };
 
-  const run = (demo: boolean, free = false) => {
+  /** `loop` is set while looping a few bars; its later passes go on in the first one's audio context. */
+  const run = (demo: boolean, free = false, loop: LoopRun | null = null, keep?: AudioContext) => {
     if (beginInFlight) return;
     beginInFlight = true;
     try {
+      const bars = loop ? sliceBars(entry().chart, loop.coach.plan.from, loop.coach.plan.to) : null;
       // free play has no song: a silent chart far in the future only sets the range of the keyboard
-      const chart = free ? freeChart(window.innerWidth < 600) : chartToPlay();
-      const ctx = new AudioContext();
+      const chart = free
+        ? freeChart(window.innerWidth < 600)
+        : loop && bars
+          ? rescaleChart(bars, loop.coach.speed)
+          : chartToPlay();
+      const ctx = keep ?? new AudioContext();
       void ctx.resume();
       sessionStart = new Date();
-      const step = !demo && !free && settings.get().stepMode;
+      const step = !demo && !free && !loop && settings.get().stepMode;
       stages.play.innerHTML = free ? FREE_PLAY : step ? STEP_PLAY : PLAY;
       show('play');
       const P = <T extends HTMLElement = HTMLElement>(id: string): T =>
@@ -389,6 +413,13 @@ export const keylineScreen: Screen = (root) => {
       const game = new KeylineGame({ chart, profile, clock, latencyOffset: offset });
       const stepGame = step ? new KeyStepGame(chart, profile) : null;
       const opts = settings.get();
+      const feedback = overlay && opts.hitText ? mountFeedback(P('hit-text')) : null;
+      if (loop) {
+        P('loop-label').hidden = false;
+        P('loop-label').textContent = [loop.message, loopLabel(loop.coach)]
+          .filter(Boolean)
+          .join(' · ');
+      }
       // the step mode always sounds the notes it asks; the player's own presses sound as the option says
       const withSound = soundBox.checked || demo || free;
       let passedAt = 0;
@@ -410,7 +441,8 @@ export const keylineScreen: Screen = (root) => {
       // keys sounding now, so a release can fade the tone
       const voices = new Map<number, () => void>();
       const down = (midiNote: number, ctxTime: number, velocity: number) => {
-        if (voices.has(midiNote)) return;
+        // a key pressed while paused must not score the note that is waiting (letting go always counts)
+        if (guard?.paused || voices.has(midiNote)) return;
         if (stepGame) {
           if (stepGame.press(midiNote)) passedAt = ctx.currentTime;
         } else game.press(midiNote, ctxTime, velocity);
@@ -509,6 +541,14 @@ export const keylineScreen: Screen = (root) => {
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('keyup', onKeyUp);
       window.addEventListener('blur', upAll);
+      if (overlay) {
+        guard = guardPlay({
+          ctx,
+          button: P<HTMLButtonElement>('pause'),
+          panel: P('paused'),
+          onPause: upAll,
+        });
+      }
 
       // the demo: a player who presses every note about when it is due
       const queue = demo
@@ -549,11 +589,18 @@ export const keylineScreen: Screen = (root) => {
         finished = true;
         teardown();
         game.finish();
+        if (loop) {
+          skills.record(PROFILE_ID, game.judge.judgments);
+          if (loop.pass(chart, game.session.score, chartEnd(chart) + countIn)) endLoop(loop, ctx);
+          else run(false, false, loop, ctx);
+          return;
+        }
         showResults(game, chart, ctx, demo);
       };
       P('stop').addEventListener('click', () => {
         finished = true;
         teardown();
+        if (loop?.lastPass) return endLoop(loop, ctx);
         closeAudio(ctx);
         show('setup');
       });
@@ -615,17 +662,20 @@ export const keylineScreen: Screen = (root) => {
         for (let i = releases.length - 1; i >= 0; i--) {
           if (releases[i]!.at <= now) up(releases.splice(i, 1)[0]!.midi);
         }
-        game.update();
+        const judged = game.update();
         const { g, width, height } = fitCanvas(stage);
         renderer.draw(g, { width, height }, game.view());
         if (free) return;
         const s = game.session.score;
+        feedback?.(judged, s.combo);
         P('score').textContent = String(s.score);
         P('combo').textContent = String(s.combo);
         P('mult').textContent = s.multiplier > 1 ? `×${s.multiplier.toFixed(1)}` : '';
         P('acc').textContent = s.judged ? `${Math.round(s.accuracy * 100)}%` : '–';
         if (now < 0) {
-          overlay!.textContent = String(Math.max(1, Math.ceil(-now / spb - 1e-6)));
+          overlay!.textContent = String(
+            Math.min(chart.meta.countInBeats, Math.max(1, Math.ceil(-now / spb - 1e-6))),
+          );
           overlay!.classList.add('on');
         } else overlay!.classList.remove('on');
         if (now > endAt) finish();
@@ -638,6 +688,30 @@ export const keylineScreen: Screen = (root) => {
     } finally {
       beginInFlight = false;
     }
+  };
+
+  const endLoop = (loop: LoopRun, ctx: AudioContext) => {
+    closeAudio(ctx);
+    showLoopResults({
+      container: stages.results,
+      run: loop,
+      title: entry().chart.meta.title,
+      progress,
+      profileId: PROFILE_ID,
+      songId: entry().id,
+      onAgain: () => play(),
+      onWhole: () => {
+        loopBox.off();
+        play();
+      },
+      onBack: () => show('setup'),
+    });
+    show('results');
+  };
+  /** Play as the set-up page says: a loop of a few bars, or the song. */
+  const play = () => {
+    const plan = loopBox.plan();
+    run(false, false, plan ? new LoopRun(plan) : null);
   };
 
   const showStepResults = (game: KeyStepGame, chart: Chart, ctx: AudioContext) => {
@@ -709,6 +783,10 @@ export const keylineScreen: Screen = (root) => {
       ? null
       : progress.recordPlay(playResultFor(PROFILE_ID, entry().id, chart, s, undefined, speed()));
     if (outcome) outcome.newAchievements.push(...grantMilestones(progress, scores.entries()));
+    if (!demo) {
+      skills.record(PROFILE_ID, game.judge.judgments);
+      skills.recordSong(PROFILE_ID, entry().id, { accuracy: s.accuracy, speed: speed() });
+    }
     const bestLine = demo
       ? 'Demo run: not saved as a score.'
       : best!.isNewBest
@@ -739,6 +817,7 @@ export const keylineScreen: Screen = (root) => {
         <div class="strip" data-id="strip">${game.session.statuses
           .map((st) => `<span class="cell ${st}"></span>`)
           .join('')}</div>
+        ${demo ? '' : sectionsHtml(chart, game.judge.judgments)}
         <div class="row">
           <button data-id="again" class="primary">Play again</button>
           ${faster ? `<button data-id="faster">Faster: ${Math.round(faster * 100)}% speed</button>` : ''}
@@ -760,6 +839,11 @@ export const keylineScreen: Screen = (root) => {
     const R = (id: string) => stages.results.querySelector<HTMLButtonElement>(`[data-id="${id}"]`)!;
     R('again').addEventListener('click', () => run(demo));
     R('back').addEventListener('click', () => show('setup'));
+    const weak = stages.results.querySelector<HTMLButtonElement>('[data-id=loop-weak]');
+    weak?.addEventListener('click', () => {
+      loopBox.set(Number(weak.dataset['from']), Number(weak.dataset['to']));
+      play();
+    });
     stages.results.querySelector('[data-id=faster]')?.addEventListener('click', () => {
       if (faster === null) return;
       settings.update({ speed: faster });
@@ -798,7 +882,7 @@ export const keylineScreen: Screen = (root) => {
     });
   };
 
-  $<HTMLButtonElement>('play').addEventListener('click', () => run(false));
+  $<HTMLButtonElement>('play').addEventListener('click', play);
   $<HTMLButtonElement>('demo').addEventListener('click', () => run(true));
   $<HTMLButtonElement>('free').addEventListener('click', () => run(false, true));
 

@@ -198,6 +198,15 @@ export function buildCollection(entries: readonly { key: string; best: BestScore
 export const earnedBadges = (families: readonly Family[]): { family: Family; tier: Tier }[] =>
   families.filter((f) => f.tier !== 'none').map((f) => ({ family: f, tier: f.tier }));
 
+/**
+ * The route that opens a song on exactly this instrument. {@link songHref} leaves a ukulele song to
+ * whichever instrument Strumline was last on, which suits a list both play from.
+ */
+export const exactSongHref = (profileId: string, songId: string): string =>
+  profileId === 'ukulele-strum'
+    ? `#/strum?mode=ukulele-strum&song=${encodeURIComponent(songId)}`
+    : songHref(profileId, songId);
+
 /** The route that opens a song in its game. */
 export function songHref(profileId: string, songId: string): string {
   const id = encodeURIComponent(songId);

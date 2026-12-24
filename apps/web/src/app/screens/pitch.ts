@@ -50,6 +50,7 @@ import {
   VARIATION_LABELS,
   applyPart,
   echoChart,
+  sliceBars,
   songParts,
   duetPlayers,
   duetTally,
@@ -99,6 +100,12 @@ import { pitchEngine, showStepResults as stepResults, startStepRun } from '../st
 import { SinglineGame, type DebugInfo } from '../game/singline-game';
 import { songSummary } from '../game/song-info';
 import { ScoreStore, describeBest, scoreKey } from '../scores';
+import { mountFeedback } from '../game/feedback';
+import { sectionsHtml } from '../game/sections';
+import { mountLoopControls } from '../loop-controls';
+import { LoopRun, loopLabel, showLoopResults } from '../loop-run';
+import { guardPlay, type PlayGuard } from '../play-guard';
+import { SkillStore } from '../skills';
 import { UserSongStore, userSongsFor } from '../user-songs';
 import { starsBySong } from '../scoreboard';
 import { grantMilestones } from '../milestones';
@@ -260,6 +267,8 @@ const setup = (c: PitchScreenConfig) => `
     <p><a href="#/calibrate">Calibrate timing</a></p>
   </section>
 
+  <section class="panel" data-id="loop-box"></section>
+
   <div class="row">
     <button data-id="play" class="primary">Play</button>
     <button data-id="demo">Watch auto-play demo (no mic)</button>
@@ -272,11 +281,15 @@ const PLAY = `
     <div><span class="label">Score</span> <strong data-id="score">0</strong></div>
     <div><span class="label">Combo</span> <strong data-id="combo">0</strong> <small data-id="mult"></small></div>
     <div><span class="label">Accuracy</span> <strong data-id="acc">–</strong></div>
+    <button data-id="pause">Pause</button>
     <button data-id="stop">Stop</button>
   </div>
+  <p class="loop-label" data-id="loop-label" role="status" hidden></p>
   <div class="stage-wrap">
     <canvas class="stage" data-id="stage" role="img" aria-label="The song: notes scrolling toward the now line"></canvas>
     <div class="overlay" data-id="overlay" aria-live="assertive"></div>
+    <div class="hit-text" data-id="hit-text" aria-hidden="true"></div>
+    <div class="paused" data-id="paused" hidden></div>
   </div>
   <div class="fingering" data-id="fingering" hidden></div>
   <p class="lyrics" data-id="lyrics" hidden></p>
@@ -312,6 +325,7 @@ export const createPitchScreen =
     const calibration = new CalibrationStore(safeLocalStorage());
     const scores = new ScoreStore(safeLocalStorage());
     const progress = new ProgressStore(safeLocalStorage());
+    const skills = new SkillStore(safeLocalStorage());
 
     let mic: MicSession | null = null;
     let live: GameAudio | null = null;
@@ -607,6 +621,7 @@ export const createPitchScreen =
     /** The part of the song to practise (an index into its phrases), or -1 for all of it. */
     let partIdx = -1;
     let partFor = '';
+    const loopBox = mountLoopControls(S('loop-box'), safeLocalStorage(), () => wholeSong());
     const partSel = S<HTMLSelectElement>('part');
     /** Offers the phrases of the chosen song; a different song or version goes back to the whole. */
     const syncParts = () => {
@@ -621,6 +636,7 @@ export const createPitchScreen =
       partSel.value = String(partIdx);
       S('part-label').hidden = parts.length < 2;
       S('duet-label').hidden = parts.length < 2 || partIdx >= 0;
+      loopBox.sync(`${songEntry().id}|${settings.get().variation}`);
     };
     partSel.addEventListener('change', () => {
       partIdx = Number(partSel.value);
@@ -664,16 +680,21 @@ export const createPitchScreen =
     const variedSong = (): Chart => applyPart(wholeSong(), partIdx);
 
     /** The chart as played: moved into the instrument's key, shifted, and at the practice speed. */
-    const selectedChart = (): Chart => {
-      const song = variedSong();
+    const selectedChart = (): Chart =>
+      c.instruments
+        ? rescaleChart(inPlayersKey(variedSong()), settings.get().speed)
+        : inPlayersKey(variedSong());
+    /** The whole song in the player's key, at its own tempo: what a loop is cut from. */
+    const playedSong = (): Chart => inPlayersKey(wholeSong());
+    /** A song moved into the instrument's key and shifted as the player asked. */
+    const inPlayersKey = (song: Chart): Chart => {
       let shift = (c.instruments ? shiftForInstrument(song, instrument()) : 0) + extraShift();
       // a pentatonic flute plays a song in its easy first register where it fits
       if (c.instruments && isPentatonicFamily(instrument().family)) {
         const span = chartPitchRange(transposeChart(song, shift));
         if (span) shift += registerShift(span, instrument().range);
       }
-      const moved = transposeChart(song, shift);
-      return c.instruments ? rescaleChart(moved, settings.get().speed) : moved;
+      return transposeChart(song, shift);
     };
 
     /**
@@ -990,7 +1011,10 @@ export const createPitchScreen =
     };
 
     let stepStop: (() => void) | null = null;
+    let guard: PlayGuard | null = null;
     const stopPlay = () => {
+      guard?.dispose();
+      guard = null;
       stepStop?.();
       stepStop = null;
       cancelAnimationFrame(playRaf);
@@ -1005,6 +1029,8 @@ export const createPitchScreen =
       offset: number,
       startAt: number,
       listen: { end: number; tones: BackingEvent[] } = { end: 0, tones: [] },
+      /** Set while looping a few bars: the next pass follows by itself, instead of the results. */
+      loop: LoopRun | null = null,
     ) => {
       const { adapter, ctx, demo } = audio;
       sessionStart = new Date();
@@ -1020,6 +1046,14 @@ export const createPitchScreen =
       const debugEl = P<HTMLPreElement>('debug');
       const opts = settings.get();
       debugEl.hidden = !opts.debug;
+      const feedback = opts.hitText ? mountFeedback(P('hit-text')) : null;
+      guard = guardPlay({ ctx, button: P<HTMLButtonElement>('pause'), panel: P('paused') });
+      if (loop) {
+        P('loop-label').hidden = false;
+        P('loop-label').textContent = [loop.message, loopLabel(loop.coach)]
+          .filter(Boolean)
+          .join(' · ');
+      }
 
       const spb = 60 / chart.meta.bpm;
       const countIn = chart.meta.countInBeats * spb;
@@ -1088,7 +1122,7 @@ export const createPitchScreen =
       };
       // a song of the player's own with words shows them under the notes, as it was written
       const words =
-        settings.get().variation === 'original' && partIdx < 0
+        settings.get().variation === 'original' && partIdx < 0 && !loop
           ? syllables(
               ((song) => (song?.kind === 'melody' ? song.lyrics : undefined))(
                 mine.get(songEntry().id),
@@ -1098,7 +1132,7 @@ export const createPitchScreen =
       const lyricsEl = P<HTMLElement>('lyrics');
       lyricsEl.hidden = words.length === 0;
       // a duet: the phrases alternate between two players, who each get a score
-      const players = duetOn() ? duetPlayers(chart) : null;
+      const players = duetOn() && !loop ? duetPlayers(chart) : null;
       const turnEl = P<HTMLElement>('turn');
       turnEl.hidden = players === null;
       let turnFor = -2;
@@ -1112,6 +1146,12 @@ export const createPitchScreen =
         stopPlay();
         game.session.finish();
         if (!demo) adapter.onMessage = onSetupMessage;
+        if (loop) {
+          skills.record(profile.id, game.judge.judgments);
+          if (loop.pass(chart, game.session.score, chartEnd(chart) + countIn)) endLoop(loop);
+          else playLoopPass(audio, loop);
+          return;
+        }
         showResults(game, chart, audio);
       };
 
@@ -1120,17 +1160,19 @@ export const createPitchScreen =
         stopPlay();
         adapter.onMessage = mic ? onSetupMessage : () => undefined;
         if (demo) void adapter.close();
-        show('setup');
+        if (loop?.lastPass) endLoop(loop);
+        else show('setup');
       });
 
       const tick = () => {
         playRaf = requestAnimationFrame(tick);
         const now = clock.now();
-        game.update();
+        const judged = game.update();
         const { g, width, height } = fitCanvas(stage);
         renderer.draw(g, { width, height }, game.view());
 
         const s = game.session.score;
+        feedback?.(judged, s.combo);
         P('score').textContent = String(s.score);
         P('combo').textContent = String(s.combo);
         P('mult').textContent = s.multiplier > 1 ? `×${s.multiplier.toFixed(1)}` : '';
@@ -1138,7 +1180,7 @@ export const createPitchScreen =
 
         if (now < 0) {
           const beats = Math.ceil(-now / spb - 1e-6);
-          overlay.textContent = String(Math.max(1, beats));
+          overlay.textContent = String(Math.min(chart.meta.countInBeats, Math.max(1, beats)));
           overlay.classList.add('on');
         } else if (listen.end > 0 && now < listen.end - spb) {
           overlay.textContent = 'Listen…';
@@ -1246,6 +1288,41 @@ export const createPitchScreen =
       show('results');
     };
 
+    /** Plays the loop's bars once at the speed it has reached; the count-in is the breath between passes. */
+    const playLoopPass = (audio: GameAudio, loop: LoopRun) => {
+      const { from, to } = loop.coach.plan;
+      const bars = sliceBars(playedSong(), from, to);
+      if (!bars) return show('setup');
+      const at = audio.ctx.currentTime + 0.25;
+      runGame(
+        audio,
+        rescaleChart(bars, loop.coach.speed),
+        latencyOffset(audio.ctx),
+        at,
+        undefined,
+        loop,
+      );
+    };
+    const endLoop = (loop: LoopRun) => {
+      showLoopResults({
+        container: stages.results,
+        run: loop,
+        title: wholeSong().meta.title,
+        progress,
+        profileId: profile.id,
+        songId: songEntry().id,
+        onAgain: () => void begin(false),
+        onWhole: () => {
+          loopBox.off();
+          partIdx = -1;
+          refreshRange();
+          void begin(false);
+        },
+        onBack: adapterToSetup,
+      });
+      show('results');
+    };
+
     /** Whether the song just played is today's challenge, played whole and as written. */
     const isDaily = (id: string): boolean =>
       id === dailyFor(dailyGame).id && settings.get().variation === 'original' && partIdx < 0;
@@ -1272,6 +1349,19 @@ export const createPitchScreen =
             ),
           );
       if (outcome) outcome.newAchievements.push(...grantMilestones(progress, scores.entries()));
+      if (!audio.demo) {
+        skills.record(profile.id, game.judge.judgments);
+        if (partIdx < 0)
+          skills.recordSong(profile.id, songEntry().id, {
+            accuracy: s.accuracy,
+            speed: c.instruments ? settings.get().speed : 1,
+          });
+      }
+      // bar numbers only mean something for the whole song played straight through
+      const sections =
+        !audio.demo && partIdx < 0 && !settings.get().listenFirst
+          ? sectionsHtml(chart, game.judge.judgments)
+          : '';
       // winds climb a tempo ladder: clean runs at 65%, 80% and full speed
       const ladder =
         !audio.demo && c.instruments
@@ -1332,6 +1422,7 @@ export const createPitchScreen =
               `<span class="cell ${st}" title="${escapeHtml(midiName(chart.notes[i]?.pitch ?? 0))}"></span>`,
           )
           .join('')}</div>
+        ${sections}
         <div class="row">
           <button data-id="again" class="primary">Play again</button>
           ${faster ? `<button data-id="faster">Faster: ${Math.round(faster * 100)}% speed</button>` : ''}
@@ -1351,6 +1442,11 @@ export const createPitchScreen =
       }
       const R = (id: string) =>
         stages.results.querySelector<HTMLButtonElement>(`[data-id="${id}"]`)!;
+      const weak = stages.results.querySelector<HTMLButtonElement>('[data-id=loop-weak]');
+      weak?.addEventListener('click', () => {
+        loopBox.set(Number(weak.dataset['from']), Number(weak.dataset['to']));
+        void begin(false);
+      });
       stages.results.querySelector('[data-id=faster]')?.addEventListener('click', () => {
         if (faster === null) return;
         settings.update({ speed: faster });
@@ -1432,6 +1528,14 @@ export const createPitchScreen =
             }
           : undefined;
         setupStatus.classList.remove('error');
+        const plan = demo ? null : loopBox.plan();
+        if (plan) {
+          const m = await startMic();
+          if (!m) return;
+          live = { adapter: m, ctx: m.ctx, demo: false };
+          playLoopPass(live, new LoopRun(plan));
+          return;
+        }
         if (!demo && settings.get().stepMode) {
           const m = await startMic();
           if (!m) return;
@@ -1507,6 +1611,7 @@ export const createPitchScreen =
     return () => {
       disposed = true;
       cancelAnimationFrame(setupRaf);
+      guard?.dispose();
       stepStop?.();
       cancelAnimationFrame(playRaf);
       backing?.stop();

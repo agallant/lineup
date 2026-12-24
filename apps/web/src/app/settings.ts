@@ -45,6 +45,8 @@ export function nextSpeed(speed: number): number | null {
 export interface Settings {
   /** Show the live debug overlay while playing. */
   debug: boolean;
+  /** Flash Perfect, Early, Late or Miss over the stage as each note is judged. */
+  hitText: boolean;
   /** Play the target pitch as a quiet tone (needs headphones). */
   guideTone: boolean;
   /** Play a click on every beat. */
@@ -114,6 +116,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   debug: false,
+  hitText: true,
   guideTone: true,
   metronome: true,
   effects: true,
@@ -231,6 +234,7 @@ function sanitize(raw: unknown): Settings {
   };
   return {
     debug: typeof r['debug'] === 'boolean' ? r['debug'] : DEFAULT_SETTINGS.debug,
+    hitText: typeof r['hitText'] === 'boolean' ? r['hitText'] : DEFAULT_SETTINGS.hitText,
     guideTone: typeof r['guideTone'] === 'boolean' ? r['guideTone'] : DEFAULT_SETTINGS.guideTone,
     metronome: typeof r['metronome'] === 'boolean' ? r['metronome'] : DEFAULT_SETTINGS.metronome,
     listenFirst:

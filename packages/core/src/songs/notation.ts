@@ -140,6 +140,7 @@ export function pickedMelodyChart(meta: Meta, text: string): Chart {
 /**
  * Strummed chords: `bars` is the chords in order (`C | G7 | Am`, one per bar) and `pattern` is one
  * bar of the strum on a grid of `stepsPerBeat` steps per beat: `D` down, `U` up, `.` nothing.
+ * Chords joined by a comma share one bar evenly: `C,G7` changes halfway through it.
  * Every chord must have a ukulele fingering.
  */
 export function strumChart(
@@ -153,11 +154,16 @@ export function strumChart(
     throw new Error(`strum pattern "${pattern}" needs ${beatsPerBar * stepsPerBeat} steps`);
   }
   const notes: BeatNote[] = [];
-  tokens(bars).forEach((chord, bar) => {
-    if (!ukuleleHasChord(chord)) throw new Error(`no ukulele fingering for chord "${chord}"`);
+  tokens(bars).forEach((token, bar) => {
+    const chords = token.split(',');
+    for (const chord of chords) {
+      if (!ukuleleHasChord(chord)) throw new Error(`no ukulele fingering for chord "${chord}"`);
+    }
+    if (chords.length > beatsPerBar) throw new Error(`too many chords in one bar: "${token}"`);
     steps.forEach((step, i) => {
       if (step === '.') return;
       if (step !== 'D' && step !== 'U') throw new Error(`bad strum step "${step}"`);
+      const chord = chords[Math.floor((i * chords.length) / steps.length)]!;
       const direction = step === 'D' ? 'down' : 'up';
       notes.push({
         beat: bar * beatsPerBar + i / stepsPerBeat,

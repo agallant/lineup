@@ -117,6 +117,7 @@ export const optionsScreen: Screen = (root) => {
         <option value="large">Large</option>
         <option value="larger">Larger</option></select></label></div>
       <label class="check"><input type="checkbox" data-id="fingerings" /> Windline: show the fingering of the current and next note</label>
+      <label class="check"><input type="checkbox" data-id="hit-text" /> Show Perfect, Early, Late or Miss as you play</label>
       <label class="check"><input type="checkbox" data-id="debug" /> Debug overlay while playing</label>
     </section>
 
@@ -164,6 +165,7 @@ export const optionsScreen: Screen = (root) => {
     $<HTMLInputElement>('chords').checked = v.checkChords;
     $<HTMLInputElement>('fingerings').checked = v.showFingerings;
     $<HTMLInputElement>('debug').checked = v.debug;
+    $<HTMLInputElement>('hit-text').checked = v.hitText;
     $<HTMLSelectElement>('goal').value = String(v.goalMinutes);
     const rest = new ProgressStore(storage).get().restDay;
     $<HTMLSelectElement>('rest-day').value = rest === null ? '' : String(rest);
@@ -174,7 +176,14 @@ export const optionsScreen: Screen = (root) => {
 
   const checkbox = (
     id: string,
-    key: 'metronome' | 'effects' | 'guideTone' | 'checkChords' | 'showFingerings' | 'debug',
+    key:
+      | 'metronome'
+      | 'effects'
+      | 'guideTone'
+      | 'checkChords'
+      | 'showFingerings'
+      | 'hitText'
+      | 'debug',
   ) =>
     $<HTMLInputElement>(id).addEventListener('change', (e) =>
       settings.update({ [key]: (e.target as HTMLInputElement).checked }),
@@ -185,6 +194,7 @@ export const optionsScreen: Screen = (root) => {
   checkbox('chords', 'checkChords');
   checkbox('fingerings', 'showFingerings');
   checkbox('debug', 'debug');
+  checkbox('hit-text', 'hitText');
   $<HTMLSelectElement>('rest-day').addEventListener('change', (e) => {
     const v = (e.target as HTMLSelectElement).value;
     new ProgressStore(storage).setRestDay(v === '' ? null : Number(v));
