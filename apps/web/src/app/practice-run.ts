@@ -1,4 +1,5 @@
 import type { KeyValueStore } from '@lineup/core';
+import { Kept } from './kept';
 
 const KEY = 'lineup.run.v1';
 /** A run left alone this long is over: the bar must not greet the player days later. */
@@ -63,17 +64,14 @@ function sanitize(raw: unknown): Run | null {
 
 /** The run in progress, kept on the device so a reload does not lose the place. */
 export class RunStore {
-  private memory: Run | null = null;
+  private readonly kept: Kept<Run | null>;
 
-  constructor(private readonly store: KeyValueStore | null) {}
+  constructor(store: KeyValueStore | null) {
+    this.kept = new Kept(store, KEY, sanitize);
+  }
 
   get(now = new Date()): Run | null {
-    let run = this.memory;
-    try {
-      if (this.store) run = sanitize(JSON.parse(this.store.getItem(KEY) ?? 'null') as unknown);
-    } catch {
-      // damaged or blocked storage: what is in memory is all there is
-    }
+    const run = this.kept.read();
     return run && now.getTime() - new Date(run.at).getTime() < STALE_MS ? run : null;
   }
 
@@ -100,21 +98,11 @@ export class RunStore {
   }
 
   end(): void {
-    this.memory = null;
-    try {
-      this.store?.removeItem(KEY);
-    } catch {
-      // nothing to do
-    }
+    this.kept.write(null);
   }
 
   private write(run: Run): Run {
-    this.memory = run;
-    try {
-      this.store?.setItem(KEY, JSON.stringify(run));
-    } catch {
-      // storage blocked: the run lasts until the page is closed
-    }
+    this.kept.write(run);
     return run;
   }
 }

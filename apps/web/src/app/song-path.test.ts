@@ -186,10 +186,16 @@ describe('RunStore', () => {
     store.setItem('lineup.run.v1', JSON.stringify(bad));
     expect(r.get(now)).toBeNull();
   });
-  it('works for the visit when storage is blocked', () => {
-    const r = new RunStore(null);
-    r.start({ kind: 'session', title: 'S', items: [item('a')] }, now);
-    expect(r.get(now)!.title).toBe('S');
+  it('is shared by every screen even when storage takes nothing', () => {
+    for (const store of [null, blocked]) {
+      new RunStore(store).start({ kind: 'session', title: 'S', items: [item('a')] }, now);
+      // the bar above the screens has a store of its own
+      const bar = new RunStore(store);
+      expect(bar.played('voice', 0.7, now)!.items[0]!.plays).toBe(1);
+      expect(new RunStore(store).get(now)!.items[0]!.accuracy).toBe(0.7);
+      bar.end();
+      expect(new RunStore(store).get(now)).toBeNull();
+    }
   });
   it('hears about plays from the progress store', () => {
     const heard: string[] = [];
@@ -261,7 +267,7 @@ describe('ShelfStore', () => {
   it('keeps working when storage refuses writes, and drops damaged entries', () => {
     const s = new ShelfStore(blocked);
     s.toggle(song('a'));
-    expect(s.onShelf(song('a'))).toBe(true);
+    expect(new ShelfStore(blocked).onShelf(song('a'))).toBe(true);
     const store = memory();
     store.setItem(
       'lineup.shelf.v1',
