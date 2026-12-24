@@ -99,6 +99,23 @@ describe('SkillStore', () => {
     expect(again.skills('chord', now)).toHaveLength(1);
     expect(again.songs().map((x) => x.songId)).toEqual(['x', 'other']);
   });
+  it('files a run saved late under its own day', () => {
+    const store = memory();
+    let full = true;
+    const s = new SkillStore({
+      ...store,
+      setItem: (k, v) => {
+        if (full) throw new Error('full');
+        store.setItem(k, v);
+      },
+    });
+    s.recordSong('bass', 'x', { accuracy: 0.4, speed: 1 }, weekAgo);
+    new SkillStore(store).recordSong('bass', 'x', { accuracy: 0.9, speed: 1 }, now);
+    full = false;
+    s.recordSong('bass', 'y', { accuracy: 1, speed: 1 }, now);
+    const runs = new SkillStore(store).songs().find((x) => x.songId === 'x')!.runs;
+    expect(runs.map((r) => r.accuracy)).toEqual([0.4, 0.9]);
+  });
   it('ignores a song left playing to an empty room', () => {
     const s = new SkillStore(memory());
     const silent = strums(['C', 'F'], () => ({ credit: 0, ms: null }));
