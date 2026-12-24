@@ -6,8 +6,6 @@ const KEY = 'lineup.skills.v1';
 const MAX_WEEKS = 12;
 const MAX_KEYS_PER_WEEK = 400;
 const MAX_SONGS = 150;
-/** Unsaved changes kept while storage refuses writes. */
-const MAX_PENDING = 500;
 /** Runs kept per song, enough to see whether it is getting better. */
 export const MAX_RUNS = 12;
 
@@ -163,7 +161,10 @@ export class SkillStore {
     if (run.accuracy <= 0) return;
     this.change((state) => {
       const key = `${profileId}|${songId}`;
-      const runs = [...(state.songs[key] ?? []), { day: dayKey(now), ...run }].slice(-MAX_RUNS);
+      // in order of day: a run saved late may be older than one another tab saved meanwhile
+      const runs = [...(state.songs[key] ?? []), { day: dayKey(now), ...run }]
+        .sort((a, b) => a.day.localeCompare(b.day))
+        .slice(-MAX_RUNS);
       const others = Object.entries(state.songs).filter(([k]) => k !== key);
       // the song played last goes to the end, so the ones left longest are the ones dropped
       state.songs = Object.fromEntries([...others, [key, runs] as const].slice(-MAX_SONGS));
@@ -221,7 +222,7 @@ export class SkillStore {
    * earlier changes that could not be saved.
    */
   private change(make: (state: State) => void): void {
-    const todo = [...this.pending, make].slice(-MAX_PENDING);
+    const todo = [...this.pending, make];
     if (this.store) {
       this.value = this.read();
       for (const f of todo) f(this.value);
