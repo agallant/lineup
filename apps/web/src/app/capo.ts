@@ -1,4 +1,5 @@
 import type { KeyValueStore } from '@lineup/core';
+import { Kept } from './kept';
 
 const KEY = 'lineup.capo.v1';
 const MAX_SONGS = 300;
@@ -19,39 +20,31 @@ export function parseCapo(value: unknown): CapoChoice | null {
   return m ? { on: m[1] === 'c', capo: Number(m[2]) } : null;
 }
 
+function sanitize(raw: unknown): Record<string, string> {
+  if (typeof raw !== 'object' || raw === null) return {};
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).filter(
+      (e): e is [string, string] => parseCapo(e[1]) !== null,
+    ),
+  );
+}
+
 /** The shapes chosen per song and instrument, kept on this device. */
 export class CapoStore {
-  private memory: Record<string, string> = {};
+  private readonly kept: Kept<Record<string, string>>;
 
-  constructor(private readonly store: KeyValueStore | null) {}
+  constructor(store: KeyValueStore | null) {
+    this.kept = new Kept(store, KEY, sanitize);
+  }
 
   get(profileId: string, songId: string): CapoChoice | null {
-    return parseCapo(this.read()[`${profileId}|${songId}`]);
+    return parseCapo(this.kept.read()[`${profileId}|${songId}`]);
   }
 
   set(profileId: string, songId: string, choice: CapoChoice | null): void {
     const key = `${profileId}|${songId}`;
-    const others = Object.entries(this.read()).filter(([k]) => k !== key);
+    const others = Object.entries(this.kept.read()).filter(([k]) => k !== key);
     const next = choice ? [...others, [key, capoValue(choice)] as const] : others;
-    this.memory = Object.fromEntries(next.slice(-MAX_SONGS));
-    try {
-      this.store?.setItem(KEY, JSON.stringify(this.memory));
-    } catch {
-      // storage blocked: the choice lasts for this visit
-    }
-  }
-
-  private read(): Record<string, string> {
-    try {
-      const raw = JSON.parse(this.store?.getItem(KEY) ?? 'null') as unknown;
-      if (typeof raw !== 'object' || raw === null) return this.memory;
-      return Object.fromEntries(
-        Object.entries(raw as Record<string, unknown>).filter(
-          (e): e is [string, string] => parseCapo(e[1]) !== null,
-        ),
-      );
-    } catch {
-      return this.memory;
-    }
+    this.kept.write(Object.fromEntries(next.slice(-MAX_SONGS)));
   }
 }
