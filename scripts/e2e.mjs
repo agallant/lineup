@@ -1479,19 +1479,29 @@ const scenarios = {
       await pickSong(page, 'singline-scale');
       await page.check('[data-id=opt-debug]');
       await page.click('[data-id=play]');
+      // a second of sound after the clock went on, heard now: the overlay keeps showing the last
+      // reading if the microphone goes quiet, and only its age tells
       const hears = () =>
         page.waitForFunction(
-          () =>
-            /C4/.test(document.querySelector('[data-id=debug]')?.textContent ?? '') &&
-            document.querySelector('[data-id=paused]').hidden,
+          () => {
+            const shown = document.querySelector('[data-id=debug]')?.textContent ?? '';
+            const age = Number(/age (\d+) ms/.exec(shown)?.[1] ?? Infinity);
+            return (
+              /C4/.test(shown) &&
+              /VOICED/.test(shown) &&
+              age < 250 &&
+              window.__audio.currentTime > (window.__from ?? 0) + 1 &&
+              document.querySelector('[data-id=paused]').hidden
+            );
+          },
           null,
           { timeout: 15000 },
         );
       const clock = () => page.evaluate(() => window.__audio.currentTime);
       const state = () => page.evaluate(() => window.__audio.state);
-      const clear = () =>
-        page.$eval('[data-id=debug]', (e) => {
-          e.textContent = '';
+      const mark = () =>
+        page.evaluate(() => {
+          window.__from = window.__audio.currentTime;
         });
       await hears();
       await page.evaluate(() => window.__setHidden(true));
@@ -1509,7 +1519,7 @@ const scenarios = {
         await page.isVisible('[data-id=paused]'),
         'interrupt: coming back waits for a tap, it does not start by itself',
       );
-      await clear();
+      await mark();
       await page.click('[data-id=resume-play]');
       await hears();
       check((await clock()) > held, 'interrupt: after Resume the microphone hears the note again');
@@ -1531,7 +1541,7 @@ const scenarios = {
       await page.evaluate(() => {
         delete window.__audio.resume;
       });
-      await clear();
+      await mark();
       await page.click('[data-id=resume-play]');
       await hears();
       check(
