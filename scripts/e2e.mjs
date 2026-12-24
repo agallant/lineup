@@ -793,6 +793,19 @@ const scenarios = {
         'another screen opens offline too',
       );
       await page.context().setOffline(false);
+      // a network that hangs: the stored page opens after a few seconds instead of never
+      await page.goto(URL_BASE);
+      await page.waitForSelector('h1');
+      await page.context().route('**/*', () => undefined);
+      const began = Date.now();
+      await page.reload({ waitUntil: 'commit', timeout: 20000 });
+      await page.waitForSelector('h1', { timeout: 20000 });
+      const took = Date.now() - began;
+      check(
+        took > 2000 && took < 15000,
+        `a hanging network falls back to the stored app (${took} ms)`,
+      );
+      await page.context().unroute('**/*');
     });
   },
 

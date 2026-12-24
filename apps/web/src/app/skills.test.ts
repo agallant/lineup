@@ -76,6 +76,27 @@ describe('SkillStore', () => {
     store.setItem('lineup.skills.v1', 'nonsense');
     expect(new SkillStore(store).songs()).toEqual([]);
   });
+  it('keeps plays that storage refused, and saves them when it can again', () => {
+    const store = memory();
+    let full = true;
+    const s = new SkillStore({
+      ...store,
+      setItem: (k, v) => {
+        if (full) throw new Error('full');
+        store.setItem(k, v);
+      },
+    });
+    s.record(
+      'bass',
+      strums(['C'], () => ({ credit: 1, ms: 0 })),
+      now,
+    );
+    full = false;
+    s.recordSong('bass', 'x', { accuracy: 1, speed: 1 }, now);
+    const again = new SkillStore(store);
+    expect(again.skills('chord', now)).toHaveLength(1);
+    expect(again.songs()).toHaveLength(1);
+  });
   it('ignores a song left playing to an empty room', () => {
     const s = new SkillStore(memory());
     const silent = strums(['C', 'F'], () => ({ credit: 0, ms: null }));

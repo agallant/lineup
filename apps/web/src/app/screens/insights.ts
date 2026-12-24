@@ -1,6 +1,6 @@
 import { drillId, getProfile, getSong, midiLabel, parseDrillId } from '@lineup/core';
 import { escapeHtml } from '../audio';
-import { songHref } from '../collection';
+import { exactSongHref } from '../collection';
 import { ProgressStore, recentDays } from '../progress';
 import type { Screen } from '../router';
 import { safeLocalStorage } from '../settings';
@@ -51,7 +51,7 @@ const trendText = (t: number | null): string =>
 
 /** The route that opens a drill of one chord change on the instrument it was played on. */
 export const drillHref = (instrument: string, from: string, to: string): string =>
-  songHref(instrument === 'guitar' ? 'guitar-strum' : 'ukulele-strum', drillId(from, to));
+  exactSongHref(instrument === 'guitar' ? 'guitar-strum' : 'ukulele-strum', drillId(from, to));
 
 const skillRow = (s: Skill, label: string): string =>
   `<li><span>${escapeHtml(label)}</span><span class="bar" aria-hidden="true"><span style="width:${pct(s.accuracy)}"></span></span><span>${pct(s.accuracy)}</span>
@@ -122,7 +122,7 @@ export const insightsScreen: Screen = (root) => {
           ? `<h3>Most improved</h3><ul data-id="improved">${better
               .map(
                 (b) =>
-                  `<li><a href="${songHref(b.profileId, b.songId)}">${escapeHtml(title(b.songId))}</a>: ${pct(b.from)} to ${pct(b.to)}</li>`,
+                  `<li><a href="${exactSongHref(b.profileId, b.songId)}">${escapeHtml(title(b.songId))}</a>: ${pct(b.from)} to ${pct(b.to)}</li>`,
               )
               .join('')}</ul>`
           : ''
@@ -184,7 +184,7 @@ export const insightsScreen: Screen = (root) => {
         .slice(0, 15)
         .map(
           (s) =>
-            `<li><a href="${songHref(s.profileId, s.songId)}">${escapeHtml(title(s.songId))}</a>${runsHtml(s.runs)}<span>${pct(s.runs.at(-1)!.accuracy)}</span></li>`,
+            `<li><a href="${exactSongHref(s.profileId, s.songId)}">${escapeHtml(title(s.songId))}</a>${runsHtml(s.runs)}<span>${pct(s.runs.at(-1)!.accuracy)}</span></li>`,
         )
         .join('')}</ul></section>`
         : ''

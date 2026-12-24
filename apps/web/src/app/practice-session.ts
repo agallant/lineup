@@ -1,5 +1,5 @@
 import { drillId, getSong, hashSeed, parseDrillId, type KeyValueStore } from '@lineup/core';
-import { songHref } from './collection';
+import { exactSongHref } from './collection';
 import { DAILY_GAMES, dailyFor, dailyKey, type DailyGame } from './daily';
 import type { RunItem } from './practice-run';
 import { dayKey, streakOf, type StreakRules } from './progress';
@@ -77,7 +77,7 @@ export function planSession(o: SessionInput): PlannedItem[] {
     used.add(songId);
     const times = Math.min(MAX_TIMES, Math.max(1, Math.round(budget / (length + BETWEEN))));
     items.push({
-      href: songHref(profileId, songId),
+      href: exactSongHref(profileId, songId),
       title,
       label,
       profileId,
