@@ -102,7 +102,7 @@ const tidy = (words: string): string =>
   words
     .replaceAll('|', ' ')
     .split(/\s/)
-    .filter((w) => w !== '' && !TIMES.test(w))
+    .filter((w) => w !== '' && !TIMES.test(w) && !/^[%/]+$/.test(w))
     .join(' ');
 
 /** The words after each chord of a bracketed line; words before the first chord go with it. */
