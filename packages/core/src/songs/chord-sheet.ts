@@ -19,6 +19,27 @@ export interface ChordSheet {
 export const MAX_SHEET_BARS = 300;
 const MAX_REPEAT = 8;
 
+/** The longest text and line read: a sheet is a page or two, and anything longer is not one. */
+const MAX_TEXT = 40_000;
+const MAX_LINE = 400;
+
+/** One piece of a chord's ending: "maj", "sus", "b9"... Read one at a time, so a long word costs nothing. */
+const ENDING = /^(?:maj|min|dim|aug|sus|add|omit|no|m|M|[0-9+°ø△#b/-])/;
+
+/** Whether a word is built like a chord: a root, endings the names of chords use, perhaps a bass. */
+function looksLikeChord(word: string): boolean {
+  if (word.length > 14 || !/^[A-G]/.test(word)) return false;
+  let rest = word.slice(1);
+  while (rest !== '') {
+    const piece = ENDING.exec(rest)?.[0];
+    if (piece === undefined) return false;
+    rest = rest.slice(piece.length);
+    // after a slash comes the bass note
+    if (piece === '/' && /^[A-G]/.test(rest)) rest = rest.slice(1);
+  }
+  return true;
+}
+
 /** A chord as the games name it, the nearest one they know when it is fancier, or null when it is no chord. */
 export function readChord(text: string): { name: string; exact: boolean } | null {
   const clean = text
@@ -26,20 +47,14 @@ export function readChord(text: string): { name: string; exact: boolean } | null
     .replace(/♭/g, 'b')
     .replace(/[()*]/g, '')
     .replace(/Δ/g, 'maj7');
-  if (!/^[A-G][#b]?(?:$|[a-zA-Z0-9+°ø△#/-]{0,10}$)/.test(clean)) return null;
   const known = (s: string): string | null => {
     const n = canonicalChordName(s);
     return n !== null && ukuleleHasChord(n) ? n : null;
   };
-  const whole = known(clean);
+  const whole = clean.length <= 14 ? known(clean) : null;
   if (whole !== null) return { name: whole, exact: true };
   // it has to look like a chord before it may be cut down to one ("Bridge" and "Dad" do not)
-  if (
-    !/^[A-G][#b]?(?:maj|min|m|M|dim|aug|sus|add|no|omit|[0-9+°ø△#b/-]|[A-G](?=[#b]?$))+$/.test(
-      clean,
-    )
-  )
-    return null;
+  if (!looksLikeChord(clean)) return null;
   for (let end = clean.length - 1; end >= 1; end--) {
     const name = known(clean.slice(0, end));
     if (name !== null) return { name, exact: false };
@@ -47,13 +62,52 @@ export function readChord(text: string): { name: string; exact: boolean } | null
   return null;
 }
 
-/** Marks in a line of chords that are not chords: bar lines, repeats of the last chord, beats, no chord. */
-const FILLER = /^(?:[|:‖/%\-–.,]+|N\.?C\.?|\(?[x×]\s?\d+\)?|\(?\d+\s?[x×]\)?)$/i;
+/** Words in a line of chords that are not chords: a held bar or beat, and "no chord". */
+const FILLER = /^(?:[/%.,–-]+|N\.?C\.?)$/i;
+/** "x2", "2x", "(×4)": how many times a line is played. */
+const TIMES = /^\(?(?:[x×](\d{1,2})|(\d{1,2})[x×])\)?$/i;
+const isMark = (word: string): boolean => FILLER.test(word) || TIMES.test(word);
 
-/** How many times a line is to be played: "x2", "(2x)", "×4" at its end. */
-function repeats(line: string): number {
-  const m = /(?:[x×]\s?(\d+)|(\d+)\s?[x×])\)?\s*$/i.exec(line);
-  return m ? Math.min(MAX_REPEAT, Math.max(1, Number(m[1] ?? m[2]))) : 1;
+/** Splits text into words, joining a repeat written apart ("x 2"). */
+function wordsOf(text: string): string[] {
+  const out: string[] = [];
+  for (const word of text.split(/\s/)) {
+    if (word === '') continue;
+    const before = out.at(-1) ?? '';
+    if (/^\d{1,2}\)?$/.test(word) && /^\(?[x×]$/i.test(before)) out[out.length - 1] = before + word;
+    else out.push(word);
+  }
+  return out;
+}
+
+/** The text inside each pair of square brackets. */
+function bracketed(text: string): string[] {
+  return text
+    .split('[')
+    .slice(1)
+    .flatMap((piece) => {
+      const end = piece.indexOf(']');
+      return end < 0 ? [] : [piece.slice(0, end).trim()];
+    });
+}
+
+/** A setting the sheet states: `{tempo: 96}`, or a line such as "Capo on fret 2" or "Tempo: 96". */
+function setting(line: string): { key: string; value: string; directive: boolean } | null {
+  if (line.startsWith('{') && line.endsWith('}')) {
+    const inside = line.slice(1, -1);
+    const at = inside.indexOf(':');
+    return at < 0
+      ? { key: inside.trim().toLowerCase(), value: '', directive: true }
+      : {
+          key: inside.slice(0, at).trim().toLowerCase(),
+          value: inside.slice(at + 1).trim(),
+          directive: true,
+        };
+  }
+  const [first = '', ...rest] = wordsOf(line.replace(/[:=]/g, ' '));
+  const key = first.toLowerCase();
+  if (!['title', 'tempo', 'bpm', 'capo', 'time'].includes(key) || rest.length === 0) return null;
+  return { key, value: rest.filter((w) => !/^(?:on|fret)$/i.test(w)).join(' '), directive: false };
 }
 
 /**
@@ -70,11 +124,13 @@ export function parseChordSheet(text: string, barsPerChord: 0.5 | 1 | 2 = 1): Ch
   const simplified = new Set<string>();
   const bars: string[] = [];
 
-  const chord = (raw: string): string | null => {
-    const c = readChord(raw);
-    if (c && !c.exact) simplified.add(`${raw} → ${c.name}`);
-    return c?.name ?? null;
-  };
+  /** The chords among some words, under the names the games use. */
+  const named = (words: readonly string[]): string[] =>
+    words.flatMap((word) => {
+      const c = readChord(word);
+      if (c && !c.exact) simplified.add(`${word} → ${c.name}`);
+      return c ? [c.name] : [];
+    });
   /** Chords with no bar lines to go by: each lasts the time asked for. */
   const spread = (chords: readonly string[]): string[] => {
     if (barsPerChord === 2) return chords.flatMap((c) => [c, c]);
@@ -84,58 +140,50 @@ export function parseChordSheet(text: string, barsPerChord: 0.5 | 1 | 2 = 1): Ch
     return out;
   };
   /** Chords between bar lines; an empty or `%` bar goes on with the bar before. */
-  const barred = (line: string): string[] => {
+  const barred = (cells: readonly (readonly string[])[]): string[] => {
     const out: string[] = [];
-    const cells = line
-      .replace(/^\s*[|:‖]+/, '')
-      .replace(/[|:‖]+\s*$/, '')
-      .split(/[|‖]+/);
-    for (const cell of cells) {
-      const chords = cell
-        .split(/[\s,]+/)
-        .filter((t) => t !== '' && !FILLER.test(t))
-        .flatMap((t) => chord(t) ?? []);
+    cells.forEach((words, i) => {
+      const edge = i === 0 || i === cells.length - 1;
+      // the line's edges are not bars of their own, and neither is a repeat mark
+      if ((edge && words.length === 0) || (words.length > 0 && words.every((w) => TIMES.test(w))))
+        return;
+      const chords = named(words.filter((w) => !isMark(w)));
       const last = out.at(-1) ?? bars.at(-1);
-      if (chords.length) out.push(chords.slice(0, beatsPerBar).join(','));
-      else if (last) out.push(last.split(',').at(-1)!);
-    }
+      if (chords.length > 0) out.push(chords.slice(0, beatsPerBar).join(','));
+      else if (last !== undefined) out.push(last.split(',').at(-1)!);
+    });
     return out;
   };
 
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line === '') continue;
-    const directive = /^\{\s*([a-z_]+)\s*(?::\s*(.*?))?\s*\}$/i.exec(line);
-    const field =
-      directive ?? /^(title|tempo|bpm|capo|time)\s*[:=]?\s*(?:on\s+)?(?:fret\s+)?(.+)$/i.exec(line);
-    if (field && (directive || !/\[/.test(line))) {
-      const [, key = '', value = ''] = field;
+  for (const raw of text.slice(0, MAX_TEXT).split('\n')) {
+    const line = raw.trim().slice(0, MAX_LINE);
+    const brackets = line.includes('[');
+    const field = brackets ? null : setting(line);
+    if (field) {
+      const { key, value, directive } = field;
       const n = parseInt(value, 10);
-      if (/^(title|t)$/i.test(key) && value) title = value.slice(0, 80);
-      else if (/^(tempo|bpm)$/i.test(key) && n >= 30 && n <= 240) bpm = n;
-      else if (/^capo$/i.test(key) && n >= 1 && n <= 11) capo = n;
-      else if (/^time$/i.test(key)) beatsPerBar = /^\s*(3\/4|6\/8)/.test(value) ? 3 : 4;
-      if (directive || !Number.isNaN(n) || /^title$/i.test(key)) continue;
+      if ((key === 'title' || key === 't') && value) title = value.slice(0, 80);
+      else if ((key === 'tempo' || key === 'bpm') && n >= 30 && n <= 240) bpm = n;
+      else if (key === 'capo' && n >= 1 && n <= 11) capo = n;
+      else if (key === 'time') beatsPerBar = /^(?:3\/4|6\/8)/.test(value) ? 3 : 4;
+      if (directive || !Number.isNaN(n) || key === 'title') continue;
     }
-    let found: string[] = [];
-    const inline = [...line.matchAll(/\[([^\]]+)\]/g)].flatMap((m) => chord(m[1]!.trim()) ?? []);
-    if (inline.length > 0) {
-      found = line.includes('|')
-        ? barred(line.replace(/\[([^\]]+)\]|[^|]/g, ' $1 '))
-        : spread(inline);
-    } else if (!line.includes('[')) {
-      const tokens = line
-        .replace(/([|:‖])/g, ' $1 ')
-        .split(/\s+/)
-        .filter(Boolean);
-      const chords = tokens.filter((t) => !FILLER.test(t));
+    // what each bar holds; in a bracketed line only the brackets count, the rest is words
+    const cells = line
+      .replace(/‖/g, '|')
+      .split('|')
+      .map((cell) => (brackets ? bracketed(cell) : wordsOf(cell.replace(/:/g, ' '))));
+    const chords = cells.flat().filter((w) => !isMark(w));
+    if (brackets) {
+      if (!chords.some((w) => readChord(w) !== null)) continue;
+    } else if (chords.length === 0 || !chords.every((w) => readChord(w) !== null)) {
       // a line of words is told from a line of chords by any one word that is not a chord
-      if (chords.length === 0 || !chords.every((t) => readChord(t) !== null)) continue;
-      found = line.includes('|')
-        ? barred(line.replace(/\(?(?:[x×]\s?\d+|\d+\s?[x×])\)?\s*$/i, ''))
-        : spread(chords.flatMap((t) => chord(t) ?? []));
+      continue;
     }
-    for (let i = 0; i < repeats(line); i++) bars.push(...found);
+    const found = cells.length > 1 ? barred(cells) : spread(named(chords));
+    const mark = TIMES.exec(wordsOf(line).at(-1) ?? '');
+    const times = mark ? Math.min(MAX_REPEAT, Math.max(1, Number(mark[1] ?? mark[2]))) : 1;
+    for (let i = 0; i < times; i++) bars.push(...found);
   }
   if (bars.length === 0) return null;
   const kept = bars.slice(0, MAX_SHEET_BARS);
