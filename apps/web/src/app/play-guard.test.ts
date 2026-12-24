@@ -5,12 +5,13 @@ import { guardPlay } from './play-guard';
 class FakeAudio extends EventTarget {
   state = 'running';
   held = false;
+  waiting: (() => void)[] = [];
   suspend() {
     this.state = 'suspended';
     return Promise.resolve();
   }
   resume() {
-    if (this.held) return new Promise<void>(() => undefined);
+    if (this.held) return new Promise<void>((done) => this.waiting.push(done));
     this.state = 'running';
     return Promise.resolve();
   }
@@ -94,6 +95,23 @@ describe('guardPlay', () => {
     ctx.held = false;
     tap();
     await vi.advanceTimersByTimeAsync(4000);
+    expect([ctx.state, guard.paused]).toEqual(['running', false]);
+  });
+  it('does not let an earlier attempt cut the count short', async () => {
+    const { ctx, guard, tap } = setup();
+    tap();
+    ctx.held = true;
+    tap();
+    await vi.advanceTimersByTimeAsync(4000);
+    // the call ends: Resume is tapped again, and only then does the first attempt come through
+    ctx.held = false;
+    tap();
+    await vi.advanceTimersByTimeAsync(600);
+    ctx.state = 'running';
+    for (const done of ctx.waiting) done();
+    await vi.advanceTimersByTimeAsync(10);
+    expect([ctx.state, guard.paused]).toEqual(['suspended', true]);
+    await vi.advanceTimersByTimeAsync(2000);
     expect([ctx.state, guard.paused]).toEqual(['running', false]);
   });
   it('leaves the shared clock running when the player stops while paused', () => {
