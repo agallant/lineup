@@ -1126,6 +1126,8 @@ export const createHitScreen =
         onAgain: () => void begin(false),
         onWhole: () => {
           loopBox.off();
+          partIdx = -1;
+          refreshSong();
           void begin(false);
         },
         onBack: () => show('setup'),

@@ -448,7 +448,8 @@ export const keylineScreen: Screen = (root) => {
       // keys sounding now, so a release can fade the tone
       const voices = new Map<number, () => void>();
       const down = (midiNote: number, ctxTime: number, velocity: number) => {
-        if (voices.has(midiNote)) return;
+        // a key pressed while paused must not score the note that is waiting (letting go always counts)
+        if (guard?.paused || voices.has(midiNote)) return;
         if (stepGame) {
           if (stepGame.press(midiNote)) passedAt = ctx.currentTime;
         } else game.press(midiNote, ctxTime, velocity);

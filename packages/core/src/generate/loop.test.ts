@@ -71,6 +71,11 @@ describe('LoopCoach', () => {
     for (let i = 0; i < 3; i++) c.record(0.3);
     expect(c.speed).toBe(0.7);
   });
+  it('reaches a goal typed with odd decimals', () => {
+    const c = new LoopCoach({ ...plan, start: 0.7, goal: 0.7224, clean: 1 });
+    c.record(1);
+    expect(c.record(1).change).toBe('done');
+  });
   it('never overshoots a goal that is not a whole number of steps away', () => {
     const c = new LoopCoach({ ...plan, start: 0.78, clean: 1 });
     c.record(1);
@@ -119,6 +124,10 @@ describe('chord change drills', () => {
     const id = drillId('F#m', 'G/B');
     expect(parseDrillId(id)).toEqual({ a: 'F#m', b: 'G/B' });
     expect(chartChords(getSong(id))).toEqual(['F#m', 'G/B']);
+  });
+  it('spells chords one way, however a song writes them', () => {
+    expect(parseDrillId(drillId('E', 'G#m'))).toEqual({ a: 'E', b: 'Abm' });
+    expect(parseDrillId(drillId('A#', 'Bb'))).toBeNull();
   });
   it('refuses ids that are not two different chords', () => {
     for (const id of ['drill-C~C', 'drill-C', 'drill-H~C', 'drill-C~G7|x', 'strum-blues'])

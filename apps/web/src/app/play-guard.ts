@@ -27,6 +27,8 @@ export function keepScreenOn(): () => void {
 }
 
 export interface PlayGuard {
+  /** True from the pause until the song moves again, the count back in included. */
+  readonly paused: boolean;
   /** Ends the guard: the screen may sleep again, and paused audio runs on. */
   dispose(): void;
 }
@@ -72,10 +74,18 @@ export function guardPlay(o: {
     const count = (n: number): void => {
       if (ended) return;
       if (n === 0) {
-        paused = false;
-        panel.hidden = true;
-        button.textContent = 'Pause';
-        void ctx.resume().catch(() => undefined);
+        void ctx
+          .resume()
+          .catch(() => undefined)
+          .then(() => {
+            if (ended || !paused || ctx.state !== 'running') return;
+            clearTimeout(countdown);
+            paused = false;
+            panel.hidden = true;
+            button.textContent = 'Pause';
+          });
+        // a call may still hold the audio: offer Resume again rather than pretend to play
+        countdown = setTimeout(pause, 800);
         return;
       }
       panel.innerHTML = `<p class="count">${n}</p>`;
@@ -96,6 +106,9 @@ export function guardPlay(o: {
   ctx.addEventListener('statechange', onState);
 
   return {
+    get paused() {
+      return paused;
+    },
     dispose() {
       if (ended) return;
       ended = true;

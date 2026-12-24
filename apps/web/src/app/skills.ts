@@ -124,6 +124,8 @@ export function tallyJudgments(
 /** How each chord, chord change, note and song has gone lately, kept on this device. */
 export class SkillStore {
   private value: State;
+  /** Storage refused the last write, so what is in memory is newer than what is stored. */
+  private unsaved = false;
 
   constructor(private readonly store: KeyValueStore | null) {
     this.value = this.read();
@@ -133,7 +135,7 @@ export class SkillStore {
   record(profileId: string, judgments: readonly Judgment[], now = new Date()): void {
     // nothing heard at all: the player walked away, which says nothing about their playing
     if (judgments.every((j) => j.reason === 'no-input')) return;
-    if (this.store) this.value = this.read();
+    this.catchUp();
     const week = weekStart(now);
     const tallies = (this.value.weeks[week] ??= {});
     for (const [k, t] of Object.entries(tallyJudgments(profileId, judgments))) {
@@ -156,7 +158,7 @@ export class SkillStore {
     now = new Date(),
   ): void {
     if (run.accuracy <= 0) return;
-    if (this.store) this.value = this.read();
+    this.catchUp();
     const key = `${profileId}|${songId}`;
     const runs = [...(this.value.songs[key] ?? []), { day: dayKey(now), ...run }].slice(-MAX_RUNS);
     const others = Object.entries(this.value.songs).filter(([k]) => k !== key);
@@ -211,10 +213,17 @@ export class SkillStore {
       .sort((a, b) => b.n - a.n);
   }
 
+  /** Picks up what another tab saved, unless this one holds plays it could not save. */
+  private catchUp(): void {
+    if (this.store && !this.unsaved) this.value = this.read();
+  }
+
   private write(): void {
     try {
       this.store?.setItem(KEY, JSON.stringify(this.value));
+      this.unsaved = false;
     } catch {
+      this.unsaved = true;
       // private window / quota: the insights last for this visit
     }
   }

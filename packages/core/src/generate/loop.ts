@@ -66,9 +66,12 @@ export class LoopCoach {
   private struggles = 0;
   private readonly log: LoopPass[] = [];
   private finished = false;
+  /** The goal at the precision speeds are kept in, so it can be reached exactly. */
+  private readonly goal: number;
 
   constructor(readonly plan: LoopPlan) {
-    this.at = round(Math.min(plan.start, plan.goal));
+    this.goal = round(plan.goal);
+    this.at = Math.min(round(plan.start), this.goal);
   }
 
   /** The speed of the next pass. */
@@ -104,17 +107,17 @@ export class LoopCoach {
     this.struggles = accuracy < LOOP_STRUGGLE ? this.struggles + 1 : 0;
     if (this.streak >= this.plan.clean) {
       this.streak = 0;
-      if (this.at >= this.plan.goal - 1e-9) {
+      if (this.at >= this.goal) {
         change = 'done';
         this.finished = true;
       } else {
         change = 'faster';
-        this.at = round(Math.min(this.plan.goal, this.at + this.plan.step));
+        this.at = round(Math.min(this.goal, this.at + this.plan.step));
       }
     } else if (this.struggles >= STRUGGLES_TO_SLOW) {
       this.struggles = 0;
       const slower = round(
-        Math.max(Math.min(this.plan.start, this.plan.goal), this.at - this.plan.step),
+        Math.max(Math.min(this.plan.start, this.goal), this.at - this.plan.step),
       );
       if (slower < this.at) {
         change = 'slower';

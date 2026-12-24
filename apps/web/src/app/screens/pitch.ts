@@ -1321,6 +1321,8 @@ export const createPitchScreen =
         onAgain: () => void begin(false),
         onWhole: () => {
           loopBox.off();
+          partIdx = -1;
+          refreshRange();
           void begin(false);
         },
         onBack: adapterToSetup,
