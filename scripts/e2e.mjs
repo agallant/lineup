@@ -1431,9 +1431,14 @@ const scenarios = {
       );
       await page.click('[data-id=stop]');
       await page.waitForSelector('[data-id=play]:visible');
-      await page.goto(URL_BASE + '#/insights');
-      await page.waitForSelector('[data-id=note-skills]');
-      check(true, 'insights: the notes played show up');
+      // two clean passes were played; the silent ones after them say nothing about the player
+      const tallies = await page.evaluate(
+        () => Object.values(JSON.parse(localStorage.getItem('lineup.skills.v1')).weeks)[0],
+      );
+      check(
+        ['60', '62', '64', '65'].every((n) => tallies[`note|keyboard|${n}`]?.[0] === 2),
+        'insights: the notes played are counted, a song left unplayed is not',
+      );
     });
   },
 
@@ -2018,6 +2023,7 @@ const scenarios = {
       'bass',
       'keys',
       'beat',
+      'insights',
       'learn',
       'packs',
       'scores',
