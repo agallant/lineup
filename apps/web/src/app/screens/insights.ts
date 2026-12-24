@@ -1,4 +1,4 @@
-import { drillId, getProfile, getSong, midiLabel } from '@lineup/core';
+import { drillId, getProfile, getSong, midiLabel, parseDrillId } from '@lineup/core';
 import { escapeHtml } from '../audio';
 import { songHref } from '../collection';
 import { ProgressStore, recentDays } from '../progress';
@@ -144,7 +144,11 @@ export const insightsScreen: Screen = (root) => {
                 const [from = '', to = ''] = s.name.split('>');
                 return `<li><strong>${escapeHtml(named(s, `${from} → ${to}`))}</strong>
                   <span class="muted">${pct(s.accuracy)} on the change${lateText(s.lateMs)} · ${s.n} times${trendText(s.trend)}</span>
-                  <a class="button" href="${escapeHtml(drillHref(s.instrument, from, to))}">Drill it</a></li>`;
+                  ${
+                    parseDrillId(drillId(from, to))
+                      ? `<a class="button" href="${escapeHtml(drillHref(s.instrument, from, to))}">Drill it</a>`
+                      : ''
+                  }</li>`;
               })
               .join('')}</ul>`
           : '<p data-id="no-slow">None stand out over the last four weeks. Nice.</p>'

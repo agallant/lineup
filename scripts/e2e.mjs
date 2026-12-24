@@ -6,7 +6,7 @@
 // Runs in CI as its own job (E2E workflow; Playwright is a dev dependency) and locally with
 // `npm run e2e` after `npm run build`. Exits non-zero if anything fails.
 //
-//   node scripts/e2e.mjs [demo|wind-demo|flute|exercises|melody|random-hits|variation|target|home|tuner|chords|listen|ear|free|tour|call|packs|staff|bass|keys|loop|insights|step|guitar|metronome|ux|responsive|picker|install|backing|duet|a11y|maker|learn|strum-demo|strum-picking|strum-live|offline|calibrate|live|bleed|beat-demo|beat-live|beat-leak|all] [--shots <dir>]
+//   node scripts/e2e.mjs [demo|wind-demo|flute|exercises|melody|random-hits|variation|target|home|tuner|chords|listen|ear|free|tour|call|packs|staff|bass|keys|loop|insights|practice|songs|step|guitar|metronome|ux|responsive|picker|install|backing|duet|a11y|maker|learn|strum-demo|strum-picking|strum-live|offline|calibrate|live|bleed|beat-demo|beat-live|beat-leak|all] [--shots <dir>]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1504,6 +1504,133 @@ const scenarios = {
     });
   },
 
+  async practice() {
+    console.log('\n# Guided practice: plan, play through with the bar, finish, streak');
+    await session(null, async (page) => {
+      await page.goto(URL_BASE + '#/practice');
+      await page.selectOption('[data-id=practice-profile]', 'keyboard');
+      const items = await page.$$eval('[data-id=plan] li', (l) => l.map((x) => x.textContent));
+      check(
+        items.length === 5 && /Warm-up/.test(items[0]) && /Ear training/.test(items[4]),
+        `practice: a ten-minute plan (${items.join(' | ')})`,
+      );
+      await page.click('[data-minutes="20"]');
+      check(
+        (await page.$$('[data-id=plan] li')).length === 7,
+        'practice: twenty minutes adds two items',
+      );
+      await page.click('[data-minutes="10"]');
+      await shot(page, 'practice-plan');
+      await page.click('[data-id=start-session]');
+      await page.waitForSelector('#run-bar:visible');
+      const chosen = await page.$eval('[data-id=song] option:checked', (o) => o.textContent ?? '');
+      check(/Five fingers/.test(chosen), `practice: Start opens the warm-up (${chosen})`);
+      await shot(page, 'practice-bar');
+      await page.click('[data-id=play]');
+      await page.waitForSelector('[data-id=stage]:visible');
+      check(!(await page.isVisible('#run-bar')), 'practice: the bar steps aside while playing');
+      await page.waitForSelector('[data-id=r-score]', { timeout: 60000 });
+      check(
+        /1 of \d plays/.test(await text(page, 'run-state')),
+        `practice: a finished play is counted (${await text(page, 'run-state')})`,
+      );
+      await page.click('[data-id=run-next]');
+      await page.waitForFunction(() =>
+        /2 of 5/.test(document.querySelector('#run-bar')?.textContent ?? ''),
+      );
+      check(true, 'practice: Next goes to the second item');
+      await page.goto(URL_BASE + '#/tuner');
+      await page.waitForSelector('[data-id=run-open]:visible');
+      await page.click('[data-id=run-open]');
+      await page.waitForSelector('[data-id=song]');
+      check(true, 'practice: after wandering off, the bar leads back');
+      // two more items played, without waiting for them here
+      await page.evaluate(() => {
+        const run = JSON.parse(localStorage.getItem('lineup.run.v1'));
+        for (const i of [1, 2]) Object.assign(run.items[i], { accuracy: 0.9, plays: 1 });
+        localStorage.setItem('lineup.run.v1', JSON.stringify(run));
+      });
+      for (let i = 0; i < 3; i++) {
+        await page.click('[data-id=run-next]');
+        await page.waitForTimeout(300);
+      }
+      check(
+        /Finish/.test(await text(page, 'run-next')) && page.url().includes('#/ear'),
+        'practice: ear training comes last',
+      );
+      await page.click('[data-id=run-next]');
+      await page.waitForSelector('[data-id=done-line]');
+      check(
+        /Today.s practice is done/.test(await text(page, 'done-line')) &&
+          /\+50 XP · practised 1 day/.test(await text(page, 'reward')),
+        `practice: finishing earns the day (${await text(page, 'reward')})`,
+      );
+      await shot(page, 'practice-done');
+      await page.goto(URL_BASE + '#/');
+      check(
+        /is done.*1 day in a row/s.test(await text(page, 'practice-card')) &&
+          !(await page.isVisible('#run-bar')),
+        'practice: Home shows it done, and the bar is gone',
+      );
+      await shot(page, 'home');
+    });
+  },
+
+  async songs() {
+    console.log('\n# Your songs: suggestions, the shelf, chords and what they open, setlists');
+    await session(null, async (page) => {
+      await page.goto(URL_BASE + '#/songs');
+      await page.waitForSelector('[data-suggest]');
+      check((await page.$$('[data-suggest]')).length === 6, 'songs: a suggestion for every game');
+      for (const c of ['C', 'G', 'F', 'Am']) await page.click(`[data-chord="${c}"]`);
+      const count = parseInt(await text(page, 'playable-count'), 10);
+      check(count > 30, `songs: four chords open ${count} songs`);
+      const why = await page.$eval('[data-suggest=strumline]', (a) => a.textContent);
+      check(
+        /chord/.test(why),
+        `songs: the strum suggestion follows the chords (${why.trim().replace(/\s+/g, ' ')})`,
+      );
+      const opens = await page.$eval('[data-unlock] summary', (x) => x.textContent);
+      check(/opens \d+ more/.test(opens), `songs: one chord away: ${opens}`);
+      await shot(page, 'songs');
+      await page.goto(URL_BASE + '#/strum?song=strum-blues');
+      await page.waitForSelector('[data-id=shelf-toggle]');
+      await page.click('[data-id=shelf-toggle]');
+      await page.selectOption('[data-id=setlist-add]', 'new');
+      check(
+        /Added to Setlist 1/.test(await text(page, 'actions-status')),
+        'songs: a song goes on the shelf and into a new setlist',
+      );
+      await page.goto(URL_BASE + '#/keys?song=keys-ex-five-finger');
+      await page.waitForSelector('[data-id=setlist-add]');
+      await page.selectOption('[data-id=setlist-add]', { index: 1 });
+      await page.goto(URL_BASE + '#/songs');
+      await page.waitForSelector('[data-setlist]');
+      check(
+        /12-bar blues/.test(await text(page, 'shelf')) &&
+          /2 songs/.test(await page.$eval('[data-setlist] summary', (x) => x.textContent)),
+        'songs: both show on the page',
+      );
+      await page.click('[data-setlist] summary');
+      await page.click('[data-setlist] [data-act=down]');
+      const order = await page.$$eval('[data-setlist] li a', (l) => l.map((a) => a.textContent));
+      check(
+        /Five fingers/.test(order[0]),
+        `songs: a setlist can be reordered (${order.join(', ')})`,
+      );
+      await shot(page, 'setlist');
+      await page.click('[data-setlist] [data-act=play]');
+      await page.waitForSelector('#run-bar:visible');
+      check(page.url().includes('#/keys'), 'songs: Play it through opens its first song');
+      await page.click('[data-id=run-end]');
+      await page.waitForSelector('[data-id=done-line]');
+      check(
+        /0 of 2 played/.test(await text(page, 'done-line')),
+        'songs: End sums the setlist up and earns no practice day',
+      );
+    });
+  },
+
   async keys() {
     console.log(
       '\n# Keyline: pressed keys judged by pitch and timing (demo player, fake MIDI keyboard)',
@@ -2258,6 +2385,8 @@ const scenarios = {
       'packs',
       'scores',
       'insights',
+      'practice',
+      'songs',
       'options',
       'help',
       'make',
