@@ -106,6 +106,7 @@ import { mountLoopControls } from '../loop-controls';
 import { LoopRun, loopLabel, showLoopResults } from '../loop-run';
 import { guardPlay, type PlayGuard } from '../play-guard';
 import { SkillStore } from '../skills';
+import { mountSongActions } from '../song-actions';
 import { UserSongStore, userSongsFor } from '../user-songs';
 import { starsBySong } from '../scoreboard';
 import { grantMilestones } from '../milestones';
@@ -220,6 +221,7 @@ const setup = (c: PitchScreenConfig) => `
     <p data-id="range"></p>
     <p data-id="song-info"></p>
     <p data-id="best"></p>
+    <div data-id="song-actions"></div>
   </section>
 
   ${
@@ -621,6 +623,10 @@ export const createPitchScreen =
     /** The part of the song to practise (an index into its phrases), or -1 for all of it. */
     let partIdx = -1;
     let partFor = '';
+    const actions = mountSongActions(S('song-actions'), safeLocalStorage(), () => ({
+      profileId: c.profileId,
+      songId: songSel.value,
+    }));
     const loopBox = mountLoopControls(S('loop-box'), safeLocalStorage(), () => wholeSong());
     const partSel = S<HTMLSelectElement>('part');
     /** Offers the phrases of the chosen song; a different song or version goes back to the whole. */
@@ -783,6 +789,7 @@ export const createPitchScreen =
           ? `${chart.meta.title} · ${songSummary(chart)}`
           : songSummary(chart);
       S('best').textContent = describeBest(scores.best(bestKey()));
+      actions.sync();
       if (c.instruments) {
         S('chart').innerHTML = fingeringChartHtml(
           instrument(),

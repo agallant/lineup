@@ -89,6 +89,7 @@ import { mountLoopControls } from '../loop-controls';
 import { LoopRun, loopLabel, showLoopResults } from '../loop-run';
 import { guardPlay, type PlayGuard } from '../play-guard';
 import { SkillStore } from '../skills';
+import { mountSongActions } from '../song-actions';
 import { UserSongStore, userSongsFor } from '../user-songs';
 import { starsBySong } from '../scoreboard';
 import { grantMilestones } from '../milestones';
@@ -180,6 +181,7 @@ const setup = (c: HitScreenConfig) => `
     <p data-id="song-info"></p>
     <p class="muted" data-id="chord-shapes" hidden></p>
     <p data-id="best"></p>
+    <div data-id="song-actions"></div>
   </section>
 
   <section class="panel">
@@ -493,6 +495,7 @@ export const createHitScreen =
         ? `${chart.meta.title} · ${songSummary(chart)}`
         : songSummary(chart);
       S('best').textContent = describeBest(scores.best(bestKey()));
+      actions.sync();
       // the song's chords, each a link to how to finger it (and to choose another fingering)
       const chords = c.strum ? chartChords(chart) : [];
       const shapes = S('chord-shapes');
@@ -1304,6 +1307,10 @@ export const createHitScreen =
       const songs = menuSongs();
       return random ?? songs.find((s) => s.id === songSel.value) ?? songs[0]!;
     };
+    const actions = mountSongActions(S('song-actions'), safeLocalStorage(), () => ({
+      profileId: profile.id,
+      songId: randomEntry() ? '' : songSel.value,
+    }));
     const loopBox = mountLoopControls(S('loop-box'), safeLocalStorage(), () => wholeSong());
     /** The part of the song to practise (an index into its phrases), or -1 for all of it. */
     let partIdx = -1;

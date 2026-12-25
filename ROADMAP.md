@@ -59,6 +59,8 @@ Done most recently (asked for by the user), the practice milestones:
 
 - **Loops, pause and insights** (done): loop a bar range with a tempo ramp in every timed game, pause and
   auto-pause, hit words, phrase-by-phrase results, per-chord and per-song statistics with change drills.
+- **Song path and guided practice** (done): suggested next songs, chord unlocks, a working-on shelf, setlists,
+  and 10 or 20 minute sessions with their own streak.
 
 Before those:
 
