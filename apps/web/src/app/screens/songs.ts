@@ -106,11 +106,16 @@ export const songsScreen: Screen = (root) => {
       (a, b) => (perGame[b.id] ?? 0) - (perGame[a.id] ?? 0),
     );
     const games = played.length ? played : GAMES.filter((g) => g.id !== 'ear');
-    const skip = new Set(shelf.shelf().map((s) => s.songId));
     $('suggestions').innerHTML = games
       .flatMap((g) => {
         const profileId = latest.get(g.id)?.profileId ?? USUAL[g.id]!;
         const i = skillInstrument(profileId);
+        const skip = new Set(
+          shelf
+            .shelf()
+            .filter((x) => x.profileId === profileId)
+            .map((x) => x.songId),
+        );
         const s = suggestSong(profileId, entries, {
           skip,
           ...(i === 'ukulele' || i === 'guitar' ? { known: known(i) } : {}),
@@ -196,7 +201,7 @@ export const songsScreen: Screen = (root) => {
           : ''
       }`;
   };
-  root.addEventListener('click', (e) => {
+  const onChord = (e: Event): void => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>(
       '[data-chord], [data-instrument]',
     );
@@ -208,7 +213,8 @@ export const songsScreen: Screen = (root) => {
     drawSuggestions();
     // the buttons were redrawn: keep the keyboard where it was
     if (chord) root.querySelector<HTMLElement>(`[data-chord="${CSS.escape(chord)}"]`)?.focus();
-  });
+  };
+  root.addEventListener('click', onChord);
 
   // ---- setlists
   const drawSetlists = (open?: string): void => {
@@ -257,6 +263,7 @@ export const songsScreen: Screen = (root) => {
                   title: d.title,
                   label: '',
                   profileId: s.profileId,
+                  songId: s.songId,
                   accuracy: null,
                   times: 1,
                   plays: 0,
@@ -287,5 +294,6 @@ export const songsScreen: Screen = (root) => {
   drawChords();
   drawSetlists();
   wireSongFinds(root);
-  return undefined;
+  // the page itself outlives this screen
+  return () => root.removeEventListener('click', onChord);
 };

@@ -1662,6 +1662,20 @@ const scenarios = {
         /2 of 5/.test(document.querySelector('#run-bar')?.textContent ?? ''),
       );
       check(true, 'practice: Next goes to the second item');
+      // another song is no substitute, and the bar leads back to the one planned
+      const planned = await page.inputValue('[data-id=song]');
+      const other = await page.$$eval(
+        '[data-id=song] option:not([disabled])',
+        (o, not) => o.map((x) => x.value).find((v) => v !== not),
+        planned,
+      );
+      await page.selectOption('[data-id=song]', other);
+      await page.click('[data-id=run-open]');
+      await page.waitForTimeout(200);
+      check(
+        (await page.inputValue('[data-id=song]')) === planned,
+        'practice: Open it chooses the planned song again',
+      );
       await page.goto(URL_BASE + '#/tuner');
       await page.waitForSelector('[data-id=run-open]:visible');
       await page.click('[data-id=run-open]');
@@ -1689,6 +1703,15 @@ const scenarios = {
         `practice: finishing earns the day (${await text(page, 'reward')})`,
       );
       await shot(page, 'practice-done');
+      // going back to that summary later must not end a new run
+      const summary = page.url();
+      await page.click('[data-id=another]');
+      await page.click('[data-id=start-session]');
+      await page.waitForSelector('#run-bar:visible');
+      await page.goto(summary);
+      await page.waitForSelector('[data-id=continue]');
+      check(true, 'practice: an old summary leaves a new session running');
+      await page.evaluate(() => localStorage.removeItem('lineup.run.v1'));
       await page.goto(URL_BASE + '#/');
       check(
         /is done.*1 day in a row/s.test(await text(page, 'practice-card')) &&
@@ -1716,6 +1739,33 @@ const scenarios = {
       const opens = await page.$eval('[data-unlock] summary', (x) => x.textContent);
       check(/opens \d+ more/.test(opens), `songs: one chord away: ${opens}`);
       await shot(page, 'songs');
+      // leaving and coming back must not leave the old page listening
+      await page.click('[data-instrument=guitar]');
+      await page.goto(URL_BASE + '#/tuner');
+      await page.goto(URL_BASE + '#/songs');
+      await page.waitForSelector('[data-chord="Bm"]');
+      await page.click('[data-chord="Bm"]');
+      const marks = await page.evaluate(() =>
+        JSON.parse(localStorage.getItem('lineup.chords-known.v1')),
+      );
+      check(
+        marks.ukulele.Bm === true && marks.guitar.Bm === undefined,
+        'songs: ticking a chord changes the instrument shown and no other',
+      );
+      // a link to a song opens it even when the filters would hide it
+      await page.evaluate(() =>
+        localStorage.setItem(
+          'lineup.songpicker.v1',
+          JSON.stringify({ sort: 'easy', band: 'hard', hideCleared: true, category: '' }),
+        ),
+      );
+      await page.goto(URL_BASE + '#/strum?song=strum-blues');
+      await page.waitForSelector('[data-id=shelf-toggle]');
+      check(
+        (await page.inputValue('[data-id=song]')) === 'strum-blues',
+        'songs: a link opens its song whatever the filters hide',
+      );
+      await page.evaluate(() => localStorage.removeItem('lineup.songpicker.v1'));
       await page.goto(URL_BASE + '#/strum?song=strum-blues');
       await page.waitForSelector('[data-id=shelf-toggle]');
       await page.click('[data-id=shelf-toggle]');

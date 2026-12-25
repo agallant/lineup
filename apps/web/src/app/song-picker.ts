@@ -1,6 +1,6 @@
 import type { KeyValueStore } from '@lineup/core';
 import { POP_FAVORITES, POP_GENRE, POP_NEWER, rateChart } from '@lineup/core';
-import { COURSES } from './courses';
+import { COURSES, hashParam } from './courses';
 import { escapeHtml } from './audio';
 import { fillSongMenu, type MenuSong, type SongSort } from './song-menu';
 
@@ -33,6 +33,8 @@ export interface PickerState {
   random: boolean;
   /** The kind of song shown (a `CategoryId`), or '' to start on the first kind this game has. */
   category: string;
+  /** A song opened by a link, shown even when the filters would hide it; not kept between visits. */
+  pinned?: string;
   /** Redraws the controls after the picker itself changed the kind; set by `mountPickerControls`. */
   refresh?: () => void;
 }
@@ -136,6 +138,8 @@ export function filterSongs(
   const [lo, hi] = BAND_RANGE[state.band];
   const category = effectiveCategory(songs, state.category);
   return songs.filter((s) => {
+    // a song opened by a link is there whatever the filters say (but does not answer a search)
+    if (!q && s.id === state.pinned) return true;
     // a search looks through every kind of song, so a title is never hidden by the kind chosen
     if (!q && category !== 'all' && !categoriesOf(s).includes(category)) return false;
     if (q && !s.chart.meta.title.toLowerCase().includes(q)) return false;
@@ -374,6 +378,16 @@ export function rebuildPicker(
     fill.state.category = 'all';
     count = fillPicker(select, fill);
     fill.state.refresh?.();
+  }
+  if (
+    reveal &&
+    !has(wanted) &&
+    typeof location !== 'undefined' &&
+    hashParam(location.hash, 'song') === wanted
+  ) {
+    // it is offered besides what the filters show, which stay as the player set them
+    if (wanted !== null) fill.state.pinned = wanted;
+    count = fillPicker(select, fill);
   }
   const counter = select.closest('main, #app')?.querySelector('[data-id="picker-count"]');
   if (counter) counter.textContent = countText(fill, count);

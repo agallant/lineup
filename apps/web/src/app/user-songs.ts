@@ -1,4 +1,5 @@
 import {
+  guitarFamily,
   getProfile,
   grooveChart,
   melodyChart,
@@ -286,16 +287,27 @@ export function userSongsFor(
   return out;
 }
 
-/** The title and difficulty of one of the player's songs by id, or null if there is no such song. */
+/** The profile a song's chart is made for: a guitar strums the ukulele's. */
+export const chartProfile = (profileId: string): string =>
+  guitarFamily(profileId) ? 'ukulele-strum' : profileId;
+
+/**
+ * The title and difficulty of one of the player's songs by id, or null if there is no such song, or none
+ * for the profile asked about (a melody edited to go lower may no longer suit a whistle).
+ */
 export function lookupUserSong(
   id: string,
   store: UserSongStore,
+  profileId?: string,
 ): { title: string; rating: number } | null {
   const song = store.get(id);
   if (!song) return null;
   const compiled = compileSong(song);
   if (!compiled.ok) return null;
-  return { title: song.title, rating: rateChart(compiled.charts[0]!.chart).score };
+  const made = profileId
+    ? compiled.charts.find((c) => c.profileId === chartProfile(profileId))
+    : compiled.charts[0];
+  return made ? { title: song.title, rating: rateChart(made.chart).score } : null;
 }
 
 /** The prefix of a song shared as text, so it is recognised when pasted back. */

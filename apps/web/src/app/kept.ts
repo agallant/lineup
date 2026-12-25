@@ -32,6 +32,16 @@ export class Kept<T> {
     }
   }
 
+  /** Forgets the value, stored or held. */
+  clear(): void {
+    this.held.delete(this.key);
+    try {
+      this.store?.removeItem(this.key);
+    } catch {
+      // nothing to do
+    }
+  }
+
   write(value: T): void {
     try {
       if (!this.store) throw new Error('no storage');
