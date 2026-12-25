@@ -1,4 +1,5 @@
 import type { KeyValueStore } from '@lineup/core';
+import { Kept } from './kept';
 import { WEEKLY_BONUS, themeForWeek, weekStart } from './themes';
 
 /** What one finished song tells the progress tracker. */
@@ -455,8 +456,10 @@ function sanitize(raw: unknown): ProgressState {
 /** Progress kept in a key-value store (localStorage); tolerant of missing, blocked or corrupt storage. */
 export class ProgressStore {
   private value: ProgressState;
+  private readonly kept: Kept<ProgressState>;
 
   constructor(private readonly store: KeyValueStore | null) {
+    this.kept = new Kept(store, KEY, (raw) => (raw === null ? emptyProgress() : sanitize(raw)));
     this.value = this.read();
   }
 
@@ -645,28 +648,16 @@ export class ProgressStore {
   /** Forgets all progress. */
   clear(): void {
     this.value = emptyProgress();
-    try {
-      this.store?.removeItem(KEY);
-    } catch {
-      // nothing to do
-    }
+    this.kept.clear();
   }
 
   private write(): void {
-    try {
-      this.store?.setItem(KEY, JSON.stringify(this.value));
-    } catch {
-      // private window / quota: keep working in memory
-    }
+    this.kept.write(this.value);
   }
 
+  /** What is stored, or what storage would not take earlier in this visit. */
   private read(): ProgressState {
-    try {
-      const text = this.store?.getItem(KEY);
-      return text ? sanitize(JSON.parse(text) as unknown) : emptyProgress();
-    } catch {
-      return emptyProgress();
-    }
+    return this.kept.read();
   }
 }
 

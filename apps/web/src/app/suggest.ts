@@ -15,7 +15,8 @@ import type { BestScore } from './scores';
 
 type Entries = readonly { key: string; best: BestScore }[];
 
-interface Rated {
+/** A song with what choosing between songs needs. */
+export interface RatedSong {
   id: string;
   title: string;
   category: 'song' | 'exercise' | 'flute';
@@ -24,22 +25,27 @@ interface Rated {
   chords: string[];
 }
 
-const cache = new Map<string, Rated[]>();
+/** Works out what choosing between songs needs. */
+export const rateSong = (s: {
+  id: string;
+  chart: Chart;
+  category: RatedSong['category'];
+}): RatedSong => ({
+  id: s.id,
+  title: s.chart.meta.title,
+  category: s.category,
+  rating: rateChart(s.chart).score,
+  seconds: chartEnd(s.chart),
+  chords: songChords(s.chart),
+});
+
+const cache = new Map<string, RatedSong[]>();
 
 /** A profile's songs with what choosing between them needs, worked out once. */
-export function ratedSongs(profileId: string): Rated[] {
+export function ratedSongs(profileId: string): RatedSong[] {
   let list = cache.get(profileId);
   if (!list) {
-    list = songsFor(profileId).map(
-      (s: { id: string; chart: Chart; category: Rated['category'] }) => ({
-        id: s.id,
-        title: s.chart.meta.title,
-        category: s.category,
-        rating: rateChart(s.chart).score,
-        seconds: chartEnd(s.chart),
-        chords: songChords(s.chart),
-      }),
-    );
+    list = songsFor(profileId).map(rateSong);
     cache.set(profileId, list);
   }
   return list;
@@ -97,7 +103,7 @@ export function suggestSong(
   const now = o.now ?? new Date();
   const level = playerLevel(profileId, entries);
   const all = ratedSongs(profileId);
-  const pick = (s: Rated, why: string): Suggestion => ({
+  const pick = (s: RatedSong, why: string): Suggestion => ({
     profileId,
     songId: s.id,
     title: s.title,
@@ -105,7 +111,7 @@ export function suggestSong(
     seconds: s.seconds,
     why,
   });
-  const allowed = (s: Rated): boolean =>
+  const allowed = (s: RatedSong): boolean =>
     !o.skip?.has(s.id) && (o.maxSeconds === undefined || s.seconds <= o.maxSeconds);
   const stars = starsBySong(entries, profileId, true);
   if (level === null && !(o.known && o.known.size > 2)) {
@@ -124,7 +130,7 @@ export function suggestSong(
   }
   const target = (level ?? 2) + 0.5;
   const day = dayKey(now);
-  let best: { s: Rated; cost: number; missing: string[] } | null = null;
+  let best: { s: RatedSong; cost: number; missing: string[] } | null = null;
   for (const s of all) {
     if (s.category !== 'song' || !allowed(s) || (stars.get(s.id) ?? 0) >= 2) continue;
     const missing = o.known ? s.chords.filter((c) => !o.known!.has(c)) : [];

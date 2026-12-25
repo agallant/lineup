@@ -158,7 +158,7 @@ export function describeSong(
   song: SongRef,
   mine: UserSongStore,
 ): { title: string; rating: number } | null {
-  const own = lookupUserSong(song.songId, mine);
+  const own = lookupUserSong(song.songId, mine, song.profileId);
   if (own) return own;
   try {
     const chart = getSong(song.songId);

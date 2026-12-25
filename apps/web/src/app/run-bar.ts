@@ -9,8 +9,8 @@ export function openRoute(href: string): void {
   else location.hash = href;
 }
 
-/** Where a finished run is summed up. */
-const doneRoute = (run: Run): string => `#/practice?done=${run.kind}`;
+/** Where a finished run is summed up. It names the run, so going back to it later ends no other. */
+const doneRoute = (run: Run): string => `#/practice?done=${encodeURIComponent(run.at)}`;
 
 /**
  * The bar above every screen while a setlist or practice session is being played: which item this is,
@@ -45,10 +45,9 @@ export function mountRunBar(before: HTMLElement): void {
         <button data-id="run-next" class="${played ? 'primary' : ''}">${last ? 'Finish' : item.plays > 0 ? 'Next' : 'Skip'}</button>
         <button data-id="run-end">End</button>
       </div>`;
-    // the page may have wandered off to another screen: a way back to the item
-    bar.querySelector<HTMLElement>('[data-id=run-open]')!.hidden = location.hash === item.href;
     const on = (id: string, f: () => void) =>
       bar.querySelector(`[data-id=${id}]`)!.addEventListener('click', f);
+    // the player may have chosen another song or screen: opening it again chooses this one afresh
     on('run-open', () => openRoute(item.href));
     on('run-next', () => {
       const next = store.go(1);
@@ -59,7 +58,7 @@ export function mountRunBar(before: HTMLElement): void {
   };
   playListeners.add((play) => {
     if (store.get()) {
-      store.played(play.profileId, play.accuracy);
+      store.played(play);
       draw();
     }
   });

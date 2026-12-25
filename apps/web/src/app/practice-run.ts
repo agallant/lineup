@@ -13,6 +13,8 @@ export interface RunItem {
   label: string;
   /** The profile a finished play must be on to count for this item. */
   profileId: string;
+  /** The song that must be played, or null when any will do (a round of ear training). */
+  songId: string | null;
   /** The best accuracy played while on this item, or null when nothing has been finished. */
   accuracy: number | null;
   /** How many goes at it are planned, and how many have been finished. */
@@ -24,7 +26,7 @@ export interface RunItem {
 export interface Run {
   kind: 'setlist' | 'session';
   title: string;
-  /** ISO time it began. */
+  /** ISO time it began, which also tells one run from another. */
   at: string;
   index: number;
   items: RunItem[];
@@ -44,6 +46,7 @@ function sanitize(raw: unknown): Run | null {
     if (typeof e['href'] !== 'string' || !e['href'].startsWith('#/')) return null;
     if (typeof e['title'] !== 'string' || typeof e['label'] !== 'string') return null;
     if (typeof e['profileId'] !== 'string') return null;
+    if (typeof e['songId'] !== 'string' && e['songId'] !== null) return null;
     const a = e['accuracy'];
     const count = (v: unknown, least: number): number =>
       typeof v === 'number' && Number.isInteger(v) && v >= least && v < 1000 ? v : least;
@@ -52,6 +55,7 @@ function sanitize(raw: unknown): Run | null {
       title: e['title'],
       label: e['label'],
       profileId: e['profileId'],
+      songId: e['songId'],
       accuracy: typeof a === 'number' && a >= 0 && a <= 1 ? a : null,
       times: count(e['times'], 1),
       plays: count(e['plays'], 0),
@@ -80,12 +84,16 @@ export class RunStore {
     return this.write({ ...run, at: now.toISOString(), index: 0 });
   }
 
-  /** A finished play: it counts for the current item when it was in the same game. */
-  played(profileId: string, accuracy: number, now = new Date()): Run | null {
+  /** A finished play: it counts for the current item when it was that song in that game. */
+  played(
+    play: { profileId: string; songId: string; accuracy: number },
+    now = new Date(),
+  ): Run | null {
     const run = this.get(now);
     const item = run?.items[run.index];
-    if (!run || !item || item.profileId !== profileId) return run;
-    item.accuracy = Math.max(item.accuracy ?? 0, accuracy);
+    if (!run || !item || item.profileId !== play.profileId) return run;
+    if (item.songId !== null && item.songId !== play.songId) return run;
+    item.accuracy = Math.max(item.accuracy ?? 0, play.accuracy);
     item.plays++;
     return this.write(run);
   }
@@ -98,7 +106,7 @@ export class RunStore {
   }
 
   end(): void {
-    this.kept.write(null);
+    this.kept.clear();
   }
 
   private write(run: Run): Run {

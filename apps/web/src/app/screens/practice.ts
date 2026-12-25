@@ -20,6 +20,8 @@ import { ScoreStore } from '../scores';
 import { safeLocalStorage } from '../settings';
 import { ShelfStore } from '../shelf';
 import { SkillStore, skillInstrument } from '../skills';
+import { rateSong } from '../suggest';
+import { UserSongStore, chartProfile, userSongsFor } from '../user-songs';
 
 const days = (n: number): string => `${n} ${n === 1 ? 'day' : 'days'}`;
 
@@ -35,6 +37,7 @@ export function sessionFor(profileId: string, minutes: SessionMinutes): PlannedI
     entries,
     changes: skills.skills('change'),
     shelf: new ShelfStore(storage).shelf(),
+    mine: userSongsFor(chartProfile(profileId), new UserSongStore(storage)).map(rateSong),
     dailies: new ProgressStore(storage).get().dailies,
     ...(instrument === 'ukulele' || instrument === 'guitar'
       ? {
@@ -112,7 +115,7 @@ export const practiceScreen: Screen = (root) => {
   const storage = safeLocalStorage();
   const runs = new RunStore(storage);
   const running = runs.get();
-  if (hashParam(location.hash, 'done') !== null && running) {
+  if (running && hashParam(location.hash, 'done') === running.at) {
     runs.end();
     showDone(root, running);
     return undefined;
