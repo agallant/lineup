@@ -1,6 +1,7 @@
 import { drillId, getSong, hashSeed, parseDrillId, type KeyValueStore } from '@lineup/core';
 import { exactSongHref } from './collection';
 import { DAILY_GAMES, dailyFor, dailyKey, type DailyGame } from './daily';
+import { Kept } from './kept';
 import type { RunItem } from './practice-run';
 import { dayKey, streakOf, type StreakRules } from './progress';
 import { starsBySong } from './scoreboard';
@@ -221,34 +222,34 @@ interface PracticeState {
   minutes: SessionMinutes;
 }
 
+function sanitize(raw: unknown): PracticeState {
+  const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const days = Array.isArray(r['days']) ? (r['days'] as unknown[]) : [];
+  return {
+    days: days
+      .filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .slice(-MAX_DAYS),
+    profileId: SESSION_PROFILES.some((p) => p.id === r['profileId'])
+      ? (r['profileId'] as string)
+      : null,
+    minutes: r['minutes'] === 20 ? 20 : 10,
+  };
+}
+
 /** The days a practice session was finished, and the choices made last time. */
 export class PracticeStore {
-  private memory: PracticeState = { days: [], profileId: null, minutes: 10 };
+  private readonly kept: Kept<PracticeState>;
 
-  constructor(private readonly store: KeyValueStore | null) {}
+  constructor(store: KeyValueStore | null) {
+    this.kept = new Kept(store, KEY, sanitize);
+  }
 
   get(): PracticeState {
-    try {
-      const text = this.store?.getItem(KEY);
-      if (!text) return structuredClone(this.memory);
-      const r = JSON.parse(text) as Record<string, unknown>;
-      const days = Array.isArray(r['days']) ? (r['days'] as unknown[]) : [];
-      return {
-        days: days
-          .filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
-          .slice(-MAX_DAYS),
-        profileId: SESSION_PROFILES.some((p) => p.id === r['profileId'])
-          ? (r['profileId'] as string)
-          : null,
-        minutes: r['minutes'] === 20 ? 20 : 10,
-      };
-    } catch {
-      return structuredClone(this.memory);
-    }
+    return this.kept.read();
   }
 
   choose(profileId: string, minutes: SessionMinutes): void {
-    this.write({ ...this.get(), profileId, minutes });
+    this.kept.write({ ...this.get(), profileId, minutes });
   }
 
   doneToday(now = new Date()): boolean {
@@ -259,21 +260,12 @@ export class PracticeStore {
   finish(now = new Date()): boolean {
     const s = this.get();
     if (s.days.includes(dayKey(now))) return false;
-    this.write({ ...s, days: [...s.days, dayKey(now)].slice(-MAX_DAYS) });
+    this.kept.write({ ...s, days: [...s.days, dayKey(now)].slice(-MAX_DAYS) });
     return true;
   }
 
   /** Days in a row with a finished session; a rest day never breaks it. */
   streak(now = new Date(), rules: StreakRules = {}): number {
     return streakOf(this.get().days, now, rules);
-  }
-
-  private write(s: PracticeState): void {
-    this.memory = s;
-    try {
-      this.store?.setItem(KEY, JSON.stringify(s));
-    } catch {
-      // private window / quota: keep working in memory
-    }
   }
 }

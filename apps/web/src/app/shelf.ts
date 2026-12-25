@@ -1,4 +1,5 @@
 import { getSong, parseDrillId, rateChart, type KeyValueStore } from '@lineup/core';
+import { Kept } from './kept';
 import { gameOf } from './progress';
 import { lookupUserSong, type UserSongStore } from './user-songs';
 
@@ -71,46 +72,45 @@ function sanitize(raw: unknown): State {
 
 /** The songs a player is working on, and their setlists, kept on this device. */
 export class ShelfStore {
-  private memory: State = { shelf: [], setlists: [] };
-  private blocked = false;
+  private readonly kept: Kept<State>;
 
-  constructor(private readonly store: KeyValueStore | null) {
-    this.blocked = store === null;
+  constructor(store: KeyValueStore | null) {
+    this.kept = new Kept(store, KEY, sanitize);
   }
 
   shelf(): SongRef[] {
-    return this.read().shelf;
+    return this.kept.read().shelf;
   }
 
   onShelf(song: SongRef): boolean {
-    return this.read().shelf.some((s) => sameSong(s, song));
+    return this.kept.read().shelf.some((s) => sameSong(s, song));
   }
 
   /** Puts a song on the shelf or takes it off; true when it is on it now. A full shelf drops its oldest. */
   toggle(song: SongRef): boolean {
-    const s = this.read();
+    const s = this.kept.read();
     const on = s.shelf.some((x) => sameSong(x, song));
     s.shelf = on
       ? s.shelf.filter((x) => !sameSong(x, song))
       : [{ ...song }, ...s.shelf].slice(0, MAX_SHELF);
-    this.write(s);
+    this.kept.write(s);
     return !on;
   }
 
   setlists(): Setlist[] {
-    return this.read().setlists;
+    return this.kept.read().setlists;
   }
 
   /** Starts an empty setlist, or returns null when there is no room or no title. */
   create(title: string, now = Date.now()): Setlist | null {
-    const s = this.read();
+    const s = this.kept.read();
     const name = title.trim().slice(0, 60);
     if (!name || s.setlists.length >= MAX_SETLISTS) return null;
     let n = now;
     while (s.setlists.some((l) => l.id === `set-${n.toString(36)}`)) n++;
     const list: Setlist = { id: `set-${n.toString(36)}`, title: name, songs: [] };
     s.setlists.push(list);
-    this.write(s);
+    this.kept.write(s);
     return list;
   }
 
@@ -137,39 +137,19 @@ export class ShelfStore {
   }
 
   remove(id: string): void {
-    const s = this.read();
+    const s = this.kept.read();
     s.setlists = s.setlists.filter((l) => l.id !== id);
-    this.write(s);
+    this.kept.write(s);
   }
 
   private change(id: string, edit: (songs: SongRef[]) => SongRef[] | null): boolean {
-    const s = this.read();
+    const s = this.kept.read();
     const list = s.setlists.find((l) => l.id === id);
     const songs = list ? edit(list.songs) : null;
     if (!list || !songs) return false;
     list.songs = songs;
-    this.write(s);
+    this.kept.write(s);
     return true;
-  }
-
-  private write(s: State): void {
-    this.memory = s;
-    try {
-      this.store?.setItem(KEY, JSON.stringify(s));
-      this.blocked = this.store === null;
-    } catch {
-      // private window / quota: keep working in memory
-      this.blocked = true;
-    }
-  }
-
-  private read(): State {
-    if (this.blocked) return structuredClone(this.memory);
-    try {
-      return sanitize(JSON.parse(this.store?.getItem(KEY) ?? 'null') as unknown);
-    } catch {
-      return { shelf: [], setlists: [] };
-    }
   }
 }
 
