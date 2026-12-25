@@ -8,7 +8,7 @@ import { starsBySong } from './scoreboard';
 import type { BestScore } from './scores';
 import type { SongRef } from './shelf';
 import { skillInstrument, slowChanges, type Skill } from './skills';
-import { firstPath, playerLevel, ratedSongs, suggestSong } from './suggest';
+import { firstPath, playerLevel, ratedSongs, suggestSong, type RatedSong } from './suggest';
 
 /** Lengths of a session on offer, in minutes. */
 export const SESSION_MINUTES = [10, 20] as const;
@@ -41,6 +41,8 @@ export interface SessionInput {
   changes: readonly Skill[];
   known?: ReadonlySet<string>;
   shelf: readonly SongRef[];
+  /** The player's own songs that suit this profile, for going back over the ones on the shelf. */
+  mine?: readonly RatedSong[];
   /** Daily challenges already cleared, as `dailyKey` writes them. */
   dailies: readonly string[];
   now?: Date;
@@ -63,7 +65,7 @@ export function planSession(o: SessionInput): PlannedItem[] {
   const { profileId } = o;
   const long = o.minutes === 20;
   const songs = ratedSongs(profileId);
-  const byId = new Map(songs.map((s) => [s.id, s] as const));
+  const byId = new Map([...songs, ...(o.mine ?? [])].map((s) => [s.id, s] as const));
   const day = dayKey(now);
   const turn = (id: string): number => hashSeed(`${day}|${id}`);
   const stars = starsBySong(o.entries, profileId, true);
@@ -82,6 +84,7 @@ export function planSession(o: SessionInput): PlannedItem[] {
       title,
       label,
       profileId,
+      songId,
       accuracy: null,
       times,
       plays: 0,
@@ -135,7 +138,10 @@ export function planSession(o: SessionInput): PlannedItem[] {
     const s = suggestSong(profileId, o.entries, {
       now,
       maxSeconds: longest,
-      skip: new Set([...used, ...o.shelf.map((x) => x.songId)]),
+      skip: new Set([
+        ...used,
+        ...o.shelf.filter((x) => x.profileId === profileId).map((x) => x.songId),
+      ]),
       ...(o.known ? { known: o.known } : {}),
     });
     if (s) add(label, s.songId, s.title, s.seconds, budget);
@@ -181,6 +187,7 @@ export function planSession(o: SessionInput): PlannedItem[] {
         title: d.label.replace(/^[^:]+: /, ''),
         label: 'Today’s challenge',
         profileId,
+        songId: d.id,
         accuracy: null,
         times: 2,
         plays: 0,
@@ -194,6 +201,7 @@ export function planSession(o: SessionInput): PlannedItem[] {
     title: 'ten questions',
     label: 'Ear training',
     profileId: 'ear',
+    songId: null,
     accuracy: null,
     times: 1,
     plays: 0,

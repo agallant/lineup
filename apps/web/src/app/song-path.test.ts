@@ -10,7 +10,8 @@ import {
   type SessionInput,
 } from './practice-session';
 import { ProgressStore, playListeners } from './progress';
-import { ShelfStore, canKeep } from './shelf';
+import { ShelfStore, canKeep, describeSong } from './shelf';
+import { UserSongStore } from './user-songs';
 import type { Skill } from './skills';
 import { playerLevel, ratedSongs, suggestSong } from './suggest';
 import type { BestScore } from './scores';
@@ -144,6 +145,18 @@ describe('planSession', () => {
     const guitar = planSession(input({ profileId: 'guitar-strum', changes: [slow] }));
     expect(guitar.some((i) => i.href.includes('drill-'))).toBe(false);
   });
+  it('reviews a song of the player’s own from the shelf', () => {
+    const shelf = [{ profileId: 'ukulele-strum', songId: 'my-a' }];
+    const own = { ...ratedSongs('ukulele-strum')[0]!, id: 'my-a', title: 'Mine', seconds: 40 };
+    const plan = planSession(input({ shelf, mine: [own] }));
+    expect(plan.find((i) => i.label === 'Review')).toMatchObject({ songId: 'my-a' });
+  });
+  it('still suggests on one instrument what is on the shelf of another', () => {
+    const plan = planSession(input({}));
+    const fresh = plan.find((i) => i.label === 'New song')!.songId!;
+    const elsewhere = [{ profileId: 'guitar-strum', songId: fresh }];
+    expect(planSession(input({ shelf: elsewhere })).some((i) => i.songId === fresh)).toBe(true);
+  });
   it('reviews the shelf first and adds the challenge to a long session once', () => {
     const shelf = [{ profileId: 'ukulele-strum', songId: 'strum-blues' }];
     const plan = planSession(input({ shelf, minutes: 20 }));
@@ -160,6 +173,7 @@ describe('RunStore', () => {
     title: songId,
     label: '',
     profileId,
+    songId: songId === 'any' ? null : songId,
     accuracy: null,
     times: 2,
     plays: 0,
@@ -167,15 +181,23 @@ describe('RunStore', () => {
   it('ticks off plays in the right game, keeps the best, and moves on', () => {
     const r = new RunStore(memory());
     r.start({ kind: 'setlist', title: 'S', items: [item('a'), item('b')] }, now);
-    r.played('bass', 1, now);
+    r.played({ profileId: 'bass', songId: 'a', accuracy: 1 }, now);
     expect(r.get(now)!.items[0]!.accuracy).toBeNull();
-    r.played('voice', 0.9, now);
-    r.played('voice', 0.4, now);
+    r.played({ profileId: 'voice', songId: 'b', accuracy: 1 }, now);
+    expect(r.get(now)!.items[0]).toMatchObject({ accuracy: null, plays: 0 });
+    r.played({ profileId: 'voice', songId: 'a', accuracy: 0.9 }, now);
+    r.played({ profileId: 'voice', songId: 'a', accuracy: 0.4 }, now);
     expect(r.get(now)!.items[0]).toMatchObject({ accuracy: 0.9, plays: 2 });
     expect(r.go(1, now)!.index).toBe(1);
     expect(r.go(1, now)).toBeNull();
     r.end();
     expect(r.get(now)).toBeNull();
+  });
+  it('takes any round where no one song is asked for', () => {
+    const r = new RunStore(memory());
+    r.start({ kind: 'session', title: 'S', items: [item('any', 'ear')] }, now);
+    r.played({ profileId: 'ear', songId: 'ear-notes-easy', accuracy: 0.8 }, now);
+    expect(r.get(now)!.items[0]!.plays).toBe(1);
   });
   it('forgets a run left for hours, and one that leads out of the app', () => {
     const store = memory();
@@ -191,7 +213,9 @@ describe('RunStore', () => {
       new RunStore(store).start({ kind: 'session', title: 'S', items: [item('a')] }, now);
       // the bar above the screens has a store of its own
       const bar = new RunStore(store);
-      expect(bar.played('voice', 0.7, now)!.items[0]!.plays).toBe(1);
+      expect(
+        bar.played({ profileId: 'voice', songId: 'a', accuracy: 0.7 }, now)!.items[0]!.plays,
+      ).toBe(1);
       expect(new RunStore(store).get(now)!.items[0]!.accuracy).toBe(0.7);
       bar.end();
       expect(new RunStore(store).get(now)).toBeNull();
@@ -215,6 +239,15 @@ describe('RunStore', () => {
   });
 });
 
+it('keeps a bonus that storage would not take', () => {
+  const store = { ...blocked };
+  new ProgressStore(store).addBonus(50);
+  const later = new ProgressStore(store);
+  later.grant('session-first', now);
+  expect(new ProgressStore(store).get()).toMatchObject({ xp: 50 });
+  expect(new ProgressStore(store).get().achievements).toHaveProperty('session-first');
+});
+
 describe('PracticeStore', () => {
   it('counts a day once, and a rest day does not break the streak', () => {
     const p = new PracticeStore(memory());
@@ -232,6 +265,7 @@ describe('PracticeStore', () => {
       title: '',
       label: '',
       profileId: 'voice',
+      songId: null,
       accuracy,
       times: 1,
       plays: 0,
@@ -274,6 +308,15 @@ describe('ShelfStore', () => {
       '{"shelf":[{"songId":"a"},{"profileId":"voice","songId":"b"},4]}',
     );
     expect(new ShelfStore(store).shelf()).toEqual([song('b')]);
+  });
+  it('knows when an edited song no longer suits its instrument', () => {
+    const store = new UserSongStore(memory());
+    const song = store.save({ kind: 'melody', title: 'Tune', bpm: 90, key: 0, notes: 'C4 D4 E4' })!;
+    const onWhistle = { profileId: 'wind', songId: song.id };
+    expect(describeSong(onWhistle, store)?.title).toBe('Tune');
+    store.save({ ...song, kind: 'melody', key: 0, notes: 'C3 D4 E4' });
+    expect(describeSong(onWhistle, store)).toBeNull();
+    expect(describeSong({ ...onWhistle, profileId: 'voice' }, store)?.title).toBe('Tune');
   });
   it('keeps only songs that can be found again', () => {
     expect(canKeep('strum-blues')).toBe(true);
