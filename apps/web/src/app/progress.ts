@@ -1,4 +1,5 @@
 import type { KeyValueStore } from '@lineup/core';
+import { Kept } from './kept';
 import { WEEKLY_BONUS, themeForWeek, weekStart } from './themes';
 
 /** What one finished song tells the progress tracker. */
@@ -327,12 +328,28 @@ export const ACHIEVEMENTS: readonly Achievement[] = [
     earned: () => false,
   },
   {
+    id: 'session-first',
+    title: 'Good practice',
+    description: 'Finish a guided practice session.',
+    // granted when a session is finished (see the practice screen)
+    earned: () => false,
+  },
+  {
+    id: 'session-week',
+    title: 'Creature of habit',
+    description: 'Finish a guided practice session on 7 days in a row.',
+    earned: () => false,
+  },
+  {
     id: 'level-5',
     title: 'Regular',
     description: 'Reach level 5.',
     earned: (s) => levelFor(s.xp).level >= 5,
   },
 ];
+
+/** Told of every finished play, so a setlist or practice session can tick it off. */
+export const playListeners = new Set<(play: PlayResult) => void>();
 
 export interface PlayOutcome {
   xpGained: number;
@@ -439,8 +456,10 @@ function sanitize(raw: unknown): ProgressState {
 /** Progress kept in a key-value store (localStorage); tolerant of missing, blocked or corrupt storage. */
 export class ProgressStore {
   private value: ProgressState;
+  private readonly kept: Kept<ProgressState>;
 
   constructor(private readonly store: KeyValueStore | null) {
+    this.kept = new Kept(store, KEY, (raw) => (raw === null ? emptyProgress() : sanitize(raw)));
     this.value = this.read();
   }
 
@@ -559,6 +578,7 @@ export class ProgressStore {
     );
     for (const a of newAchievements) v.achievements[a.id] = now.toISOString();
     this.write();
+    for (const tell of playListeners) tell(result);
     const level = levelFor(v.xp);
     return {
       xpGained: gained + dayBonus + dailyBonus + weeklyBonus,
@@ -594,6 +614,13 @@ export class ProgressStore {
     return a;
   }
 
+  /** XP for something other than a song, such as finishing a practice session. */
+  addBonus(xp: number): void {
+    if (this.store) this.value = this.read();
+    this.value.xp += Math.max(0, Math.round(xp));
+    this.write();
+  }
+
   /** Progress as JSON text, for a private backup file. */
   exportJson(): string {
     return JSON.stringify({ lineup: 'progress', version: 1, ...this.value }, null, 2);
@@ -621,28 +648,16 @@ export class ProgressStore {
   /** Forgets all progress. */
   clear(): void {
     this.value = emptyProgress();
-    try {
-      this.store?.removeItem(KEY);
-    } catch {
-      // nothing to do
-    }
+    this.kept.clear();
   }
 
   private write(): void {
-    try {
-      this.store?.setItem(KEY, JSON.stringify(this.value));
-    } catch {
-      // private window / quota: keep working in memory
-    }
+    this.kept.write(this.value);
   }
 
+  /** What is stored, or what storage would not take earlier in this visit. */
   private read(): ProgressState {
-    try {
-      const text = this.store?.getItem(KEY);
-      return text ? sanitize(JSON.parse(text) as unknown) : emptyProgress();
-    } catch {
-      return emptyProgress();
-    }
+    return this.kept.read();
   }
 }
 

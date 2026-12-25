@@ -8,6 +8,9 @@ describe('song packs', () => {
   it('has a handful of themed packs, none empty', () => {
     expect(packs.map((p) => p.id)).toEqual([
       'campfire',
+      'one-two-chords',
+      'three-chords',
+      'genre-firsts',
       'world',
       'beatles',
       'pop-hits',

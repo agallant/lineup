@@ -1,4 +1,12 @@
-import { POP_FAVORITES, rateChart, songCategory, songsFor, type Chart } from '@lineup/core';
+import {
+  POP_FAVORITES,
+  POP_GENRE,
+  chartChords,
+  rateChart,
+  songCategory,
+  songsFor,
+  type Chart,
+} from '@lineup/core';
 import { starsBySong } from './scoreboard';
 import type { BestScore } from './scores';
 
@@ -31,6 +39,8 @@ interface Candidate {
   rating: number;
   scale: string | null;
   flute: boolean;
+  /** Different chords in it; 0 for anything but a chord song. */
+  chords: number;
 }
 
 interface PackDef {
@@ -38,6 +48,8 @@ interface PackDef {
   title: string;
   blurb: string;
   test: (c: Candidate) => boolean;
+  /** Keep only the easiest few of each group this names. */
+  firstOf?: { group: (c: Candidate) => string | undefined; count: number };
 }
 
 const ids = (...list: string[]): ((c: Candidate) => boolean) => {
@@ -76,7 +88,41 @@ const DEFS: readonly PackDef[] = [
       'strum-skip-lou',
       'strum-sunny-day',
       'pick-mary-lamb',
+      'pop-stephen-foster-oh-susanna',
+      'pop-traditional-american-clementine',
+      'pop-traditional-american-red-river-valley',
+      'pop-traditional-american-shenandoah',
+      'pop-traditional-american-home-on-the-range',
+      'pop-traditional-american-down-in-the-valley',
+      'pop-traditional-spiritual-swing-low-sweet-chariot',
+      'pop-jimmie-davis-you-are-my-sunshine',
+      'pop-woody-guthrie-this-land-is-your-land',
+      'pop-bob-dylan-blowin-in-the-wind',
+      'pop-john-denver-take-me-home-country-roads',
+      'pop-john-denver-leaving-on-a-jet-plane',
     ),
+  },
+  {
+    id: 'one-two-chords',
+    title: 'One or two chords',
+    blurb: 'Whole songs on a chord or two: settle in and work on the strumming.',
+    test: (c) => c.chords === 1 || c.chords === 2,
+  },
+  {
+    id: 'three-chords',
+    title: 'Three chords',
+    blurb: 'Songs with three chords and not one more, easiest first.',
+    test: (c) => c.chords === 3,
+  },
+  {
+    id: 'genre-firsts',
+    title: 'A first song in every style',
+    blurb: 'The easiest few in jazz, blues, classical, Christmas, world music and the hits.',
+    test: (c) => c.chords > 0 && c.id.startsWith('pop-'),
+    firstOf: {
+      group: (c) => POP_GENRE.get(c.id) ?? (POP_FAVORITES.has(c.id) ? 'hits' : undefined),
+      count: 4,
+    },
   },
   {
     id: 'world',
@@ -208,6 +254,21 @@ const DEFS: readonly PackDef[] = [
   },
 ];
 
+/** The easiest `count` of each group, or everything when a pack does not ask for that. */
+function firstOfEach(list: Candidate[], by: PackDef['firstOf']): Candidate[] {
+  if (!by) return list;
+  const taken = new Map<string, number>();
+  return [...list]
+    .sort((a, b) => a.rating - b.rating || a.chart.meta.title.localeCompare(b.chart.meta.title))
+    .filter((c) => {
+      const g = by.group(c);
+      if (g === undefined) return false;
+      const n = (taken.get(g) ?? 0) + 1;
+      taken.set(g, n);
+      return n <= by.count;
+    });
+}
+
 /**
  * The song packs: themed sets drawn from every game's songs, with the stars earned on each.
  * Packs with no songs are left out.
@@ -226,12 +287,12 @@ export function buildPacks(entries: readonly { key: string; best: BestScore }[])
           rating: r.score,
           scale: r.scale,
           flute: songCategory(s.id) === 'flute',
+          chords: chartChords(s.chart).length,
         };
       }),
   );
   return DEFS.flatMap((def) => {
-    const songs: PackSong[] = candidates
-      .filter(def.test)
+    const songs: PackSong[] = firstOfEach(candidates.filter(def.test), def.firstOf)
       .map((c) => ({
         profileId: c.profileId,
         songId: c.id,

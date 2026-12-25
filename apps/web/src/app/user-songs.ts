@@ -1,9 +1,11 @@
 import {
+  guitarFamily,
   getProfile,
   grooveChart,
   melodyChart,
   melodyNotes,
   parseAbc,
+  parseChordSheet,
   rateChart,
   strumChart,
   type Chart,
@@ -285,16 +287,27 @@ export function userSongsFor(
   return out;
 }
 
-/** The title and difficulty of one of the player's songs by id, or null if there is no such song. */
+/** The profile a song's chart is made for: a guitar strums the ukulele's. */
+export const chartProfile = (profileId: string): string =>
+  guitarFamily(profileId) ? 'ukulele-strum' : profileId;
+
+/**
+ * The title and difficulty of one of the player's songs by id, or null if there is no such song, or none
+ * for the profile asked about (a melody edited to go lower may no longer suit a whistle).
+ */
 export function lookupUserSong(
   id: string,
   store: UserSongStore,
+  profileId?: string,
 ): { title: string; rating: number } | null {
   const song = store.get(id);
   if (!song) return null;
   const compiled = compileSong(song);
   if (!compiled.ok) return null;
-  return { title: song.title, rating: rateChart(compiled.charts[0]!.chart).score };
+  const made = profileId
+    ? compiled.charts.find((c) => c.profileId === chartProfile(profileId))
+    : compiled.charts[0];
+  return made ? { title: song.title, rating: rateChart(made.chart).score } : null;
 }
 
 /** The prefix of a song shared as text, so it is recognised when pasted back. */
@@ -315,14 +328,52 @@ function withoutId(song: UserSong): NewUserSong {
   return copy as NewUserSong;
 }
 
-/** What pasted text turned out to be: a song to save, or the reason it is not one. */
-export type ImportedSong = { ok: true; song: NewUserSong } | { ok: false; error: string };
+/** What pasted text turned out to be: a song to save (with anything worth saying), or why it is not one. */
+export type ImportedSong =
+  { ok: true; song: NewUserSong; note?: string } | { ok: false; error: string };
+
+/** How long a chord lasts where a pasted sheet has no bar lines. */
+export type ChordLength = 0.5 | 1 | 2;
+
+/** A steady strum for a pasted chord sheet, which says nothing about the strumming. */
+const SHEET_PATTERN = { 4: 'D . D U . U D U', 3: 'D . D U D U' } as const;
+
+/** A chord sheet as a chord song, or null when the text has no chords (or is a tune in ABC notation). */
+function songFromChords(text: string, length: ChordLength): ImportedSong | null {
+  // ABC starts its lines with fields such as "K: G"
+  if (/^[A-Za-z]:/m.test(text)) return null;
+  const sheet = parseChordSheet(text, length);
+  if (!sheet) return null;
+  // a long song is cut at a bar line to what a song may hold
+  let bars = sheet.bars;
+  while (bars.length > MAX_SONG_TEXT) bars = bars.slice(0, bars.lastIndexOf(' | '));
+  const song: NewUserSong = {
+    kind: 'chords',
+    title: sheet.title ?? 'Pasted chords',
+    bpm: sheet.bpm ?? 90,
+    bars,
+    pattern: SHEET_PATTERN[sheet.beatsPerBar],
+    beatsPerBar: sheet.beatsPerBar,
+  };
+  const compiled = compileSong({ ...song, id: 'my-import' });
+  if (!compiled.ok) return { ok: false, error: compiled.error };
+  const count = bars.split(' | ').length;
+  const note = [
+    `${count} ${count === 1 ? 'bar' : 'bars'} of chords.`,
+    sheet.bpm === null ? 'The sheet gives no tempo, so set it.' : '',
+    sheet.capo ? `The sheet asks for a capo on fret ${sheet.capo}.` : '',
+    sheet.simplified.length ? `Made simpler: ${sheet.simplified.slice(0, 6).join(', ')}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return { ok: true, song, note };
+}
 
 /**
- * Reads pasted text as a song: a block made by {@link songToText}, or a tune in ABC notation. Does
- * not save it; the caller shows it for the player to check first.
+ * Reads pasted text as a song: a block made by {@link songToText}, a chord sheet, or a tune in ABC
+ * notation. Does not save it; the caller shows it for the player to check first.
  */
-export function songFromText(text: string): ImportedSong {
+export function songFromText(text: string, chordLength: ChordLength = 1): ImportedSong {
   const t = text.trim();
   if (t === '') return { ok: false, error: 'Paste a song first.' };
   if (t.startsWith(SHARE_PREFIX)) {
@@ -338,6 +389,8 @@ export function songFromText(text: string): ImportedSong {
       return { ok: false, error: 'That song text is damaged: copy it again in full.' };
     }
   }
+  const chords = songFromChords(t, chordLength);
+  if (chords) return chords;
   try {
     const tune = parseAbc(t);
     const song: NewUserSong = {

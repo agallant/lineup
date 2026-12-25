@@ -272,3 +272,23 @@ duet helpers in `generate/practice.ts` (`duetPlayers`, `duetTally`, `duetWinner`
   song nobody played are not counted.
 - A change drill is a generated song: its id (`drill-C~G7`) names the chords, so `getSong` can rebuild it and
   scores work as for any song.
+
+## Song path and guided practice
+
+- `suggest.ts` picks the next song (difficulty against the player's level, chords not yet known, how close a
+  past play came); `known-chords.ts` works out the chords known from cleared songs, `skills.ts` and the ones
+  ticked by hand (`lineup.chords-known.v1`), and which songs they open.
+- `practice-session.ts` plans a session as a list of items with a number of goes each. Pure: everything it needs
+  is passed in, so the tests plan sessions for every instrument.
+- `practice-run.ts` (`lineup.run.v1`) is the setlist or session under way. `run-bar.ts` shows it above the router
+  and hears about finished plays through `playListeners` in `progress.ts`, so game screens know nothing of it.
+- `shelf.ts` (`lineup.shelf.v1`) keeps the shelf and the setlists.
+
+## Chord tools
+
+- `core/chord-key.ts` moves chords by semitones and scores how hard a song's shapes are on an instrument from
+  their fingerings. `easierShapes` tries every capo position; the same shapes without the capo are the song in a
+  lower key, so one search answers both.
+- `capo.ts` (`lineup.capo.v1`) keeps the choice per song. The chart holds the **shapes**; with a capo on, the
+  chord recogniser and the backing are raised by its fret (`capoLift` in `screens/hit.ts`).
+- `core/songs/chord-sheet.ts` reads chord sheets. It keeps chords only: no words are stored.

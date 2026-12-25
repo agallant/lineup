@@ -134,6 +134,7 @@ export * from './interchange';
 export * from './bass';
 export * from './keys';
 export * from './midi';
+export * from './chord-sheet';
 export {
   POP_FAVORITES,
   POP_GENRE,

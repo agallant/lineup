@@ -41,6 +41,7 @@ import { mountLoopControls } from '../loop-controls';
 import { LoopRun, loopLabel, showLoopResults } from '../loop-run';
 import { guardPlay, type PlayGuard } from '../play-guard';
 import { SkillStore } from '../skills';
+import { mountSongActions } from '../song-actions';
 import { starsBySong } from '../scoreboard';
 import { SettingsStore, nextSpeed, safeLocalStorage } from '../settings';
 import {
@@ -83,6 +84,7 @@ const TEMPLATE = `
       </div>
       <p data-id="song-info"></p>
       <p data-id="best"></p>
+      <div data-id="song-actions"></div>
     </section>
     <section class="panel">
       <h2 class="step">Your keyboard</h2>
@@ -309,11 +311,16 @@ export const keylineScreen: Screen = (root) => {
   });
   // the song last played, else (for a new player) the first step of the learning path
   rebuild(settings.get().songs[SONG_KEY] ?? null, true);
+  const actions = mountSongActions($('song-actions'), store, () => ({
+    profileId: PROFILE_ID,
+    songId: songSel.value,
+  }));
   const loopBox = mountLoopControls($('loop-box'), store, () => entry().chart);
   const refreshSong = () => {
     loopBox.sync(entry().id);
     $('song-info').textContent = songSummary(entry().chart);
     $('best').textContent = describeBest(scores.best(bestKey()));
+    actions.sync();
   };
   refreshSong();
   songSel.addEventListener('change', () => {

@@ -361,3 +361,20 @@ Write anything you notice here, or just tell me in the chat:
 - [ ] **Screen stays on** through a song longer than the auto-lock time without touching it.
 - [ ] **Hit words**: readable at playing distance without hiding the notes; Early and Late agree with how it felt.
 - [ ] **Insights** after a few chord songs: the changes it lists are the ones that feel slow.
+
+## Guided practice and your songs
+
+- [ ] **A ten-minute session** on your instrument: is it about ten minutes, and are the pieces at your level?
+      Tell me the instrument and your level if the choices feel wrong.
+- [ ] **The practice bar** on the iPad and a phone: out of the way, and gone while a song is on the stage.
+- [ ] **Your songs**: tick the chords you know. Do the suggested song and "one chord away" make sense?
+- [ ] **A setlist** of three songs from two different games plays through in order.
+
+## Chord tools
+
+- [ ] **Easier shapes with a capo** (guitar or ukulele, chord checking on): the chords you strum are recognised
+      with the capo on, and the play-along music is in tune with you.
+- [ ] **Easier shapes without a capo**: the music and the chord names agree with what you play.
+- [ ] **Paste a chord sheet** you use: the chords arrive in the right order. If a sheet comes out wrong, send me
+      its layout (not the words).
+- [ ] **One or two chords** and **Three chords** in Packs: a good place to start a new strum.

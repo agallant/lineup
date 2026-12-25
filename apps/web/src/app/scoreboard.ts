@@ -34,6 +34,7 @@ export function variantLabel(variant: string): string {
     else if (token === 'blind') parts.push('unseen');
     else if (token === 'easier' || token === 'harder') parts.push(`${token} version`);
     else if (token === 'mixed') parts.push('mixed version');
+    else if (/^capo\d$/.test(token)) parts.push('easier shapes');
     else if (token === 'easy' || token === 'strict') parts.push(`${token} scoring`);
     // "normal" scoring and "anyoctave" are the usual way: nothing to say
   }
@@ -46,7 +47,14 @@ export function isPlainVariant(variant: string): boolean {
     .split('|')
     .filter(Boolean)
     .every(
-      (t) => t === 'normal' || t === 'easy' || t === 'strict' || t === 'x1' || t === 'anyoctave',
+      (t) =>
+        t === 'normal' ||
+        t === 'easy' ||
+        t === 'strict' ||
+        t === 'x1' ||
+        t === 'anyoctave' ||
+        // the same song and strokes in other shapes
+        /^capo\d$/.test(t),
     );
 }
 

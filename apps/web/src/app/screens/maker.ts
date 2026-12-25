@@ -5,6 +5,7 @@ import {
   midiToMelody,
   midiToRhythm,
   parseMidi,
+  transposeBars,
   transposeNotation,
   type Chart,
   type MidiFile,
@@ -93,6 +94,12 @@ export const makerScreen: Screen = (root) => {
           <label>Strum pattern <input data-id="pattern" type="text" spellcheck="false" /></label>
           <label>Beats to the bar <select data-id="beats"><option value="4">4</option><option value="3">3 (waltz)</option></select></label>
         </div>
+        <div class="row" role="group" aria-label="Move the chords to another key">
+          <span class="label">Move to another key</span>
+          <button data-move-chords="-1">Semitone down</button>
+          <button data-move-chords="1">Semitone up</button>
+        </div>
+        <p class="muted">Two chords in one bar go with a comma: <code>Am,F</code>.</p>
         <p class="muted">Chords: any chord by name, such as C, F#m, Bb, B7, Cmaj7, Dsus4, Em7, E5 or G/B (a letter, then # or b, then m, 7, maj7, m7, sus2, sus4, add9, 6, 9, dim, aug...). The pattern is one bar
           of eighth notes: <code>D</code> down, <code>U</code> up, <code>.</code> nothing (8 steps for 4 beats, 6 for a waltz).</p>
       </div>
@@ -119,8 +126,11 @@ export const makerScreen: Screen = (root) => {
 
     <section class="panel">
       <h2>Paste a song</h2>
-      <p class="muted">Paste a tune in ABC notation (from a tune book or folk-tune site), or a song copied
-        from another copy of this app. You can check it and change it before saving.</p>
+      <p class="muted">Paste a <strong>chord sheet</strong> (chords in brackets like <code>[Am]</code>, or on a line
+        above the words), a tune in ABC notation, or a song copied from another copy of this app. You can check it
+        and change it before saving. Only the chords of a sheet are kept, not the words.</p>
+      <div class="row"><label>In a chord sheet without bar lines, each chord lasts <select data-id="chord-length">
+        <option value="0.5">half a bar</option><option value="1" selected>one bar</option><option value="2">two bars</option></select></label></div>
       <label class="block">Song text <textarea data-id="paste" rows="5" spellcheck="false"></textarea></label>
       <div class="row"><button data-id="read-paste">Read it</button></div>
       <p class="status" data-id="paste-status" role="status"></p>
@@ -293,6 +303,12 @@ export const makerScreen: Screen = (root) => {
       refresh();
     });
   }
+  for (const b of root.querySelectorAll<HTMLButtonElement>('button[data-move-chords]')) {
+    b.addEventListener('click', () => {
+      text('bars').value = transposeBars(text('bars').value, Number(b.dataset['moveChords']));
+      refresh();
+    });
+  }
   let pending: ReturnType<typeof packFromText> | null = null;
   $('read-paste').addEventListener('click', () => {
     const status = $('paste-status');
@@ -317,7 +333,8 @@ export const makerScreen: Screen = (root) => {
         )}${pack.songs.length > 6 ? '…' : ''}.${pack.skipped ? ` ${pack.skipped} could not be read.` : ''}`;
       return;
     }
-    const imported = songFromText(text('paste').value);
+    const lasts = Number(text('chord-length').value);
+    const imported = songFromText(text('paste').value, lasts === 0.5 || lasts === 2 ? lasts : 1);
     status.classList.toggle('error', !imported.ok);
     if (!imported.ok) {
       status.textContent = imported.error;
@@ -325,7 +342,7 @@ export const makerScreen: Screen = (root) => {
     }
     stop();
     fill(imported.song);
-    status.textContent = `Read “${imported.song.title}”. Check it above, then save.`;
+    status.textContent = `Read “${imported.song.title}”. ${imported.note ? `${imported.note} ` : ''}Check it above, then save.`;
     window.scrollTo({ top: 0 });
   });
   // open a MIDI file: choose a track, and it becomes a melody or a drum-kit rhythm
