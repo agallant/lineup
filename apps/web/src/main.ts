@@ -22,6 +22,9 @@ import { scoreboardScreen } from './app/screens/scoreboard';
 import { singScreen } from './app/screens/sing';
 import { strumScreen } from './app/screens/strum';
 import { freeScreen } from './app/screens/free';
+import { practiceScreen } from './app/screens/practice';
+import { songsScreen } from './app/screens/songs';
+import { mountRunBar } from './app/run-bar';
 import { packsScreen } from './app/screens/packs';
 import { metronomeScreen } from './app/screens/metronome';
 import { applyStoredChordPrefs } from './app/chord-prefs';
@@ -44,6 +47,7 @@ if (footer) footer.textContent = buildInfoText();
 
 applyStoredChordPrefs();
 listenForInstallOffer();
+mountRunBar(app);
 startRouter(
   app,
   {
@@ -58,6 +62,8 @@ startRouter(
     keys: keylineScreen,
     scores: scoreboardScreen,
     insights: insightsScreen,
+    practice: practiceScreen,
+    songs: songsScreen,
     tuner: tunerScreen,
     chords: chordsScreen,
     metronome: metronomeScreen,

@@ -210,6 +210,15 @@ All of this stays on the device (browser storage); nothing is sent anywhere.
   while a song plays.
 - **Hit words**: Perfect, Early, Late, or what went wrong, flash over the stage, with a cheer for a long run
   (Options turns them off).
+- **Guided practice** (`#/practice`): ten or twenty minutes for one instrument: a warm-up, a drill (the chord
+  change that slows you most, when there is one), a new song, something to review and a round of ear training;
+  twenty minutes adds today's challenge and a second review. Each piece says how many goes to have at it. A bar
+  above every screen shows the place and leads to the next item. Finishing (half of it played) earns 50 XP once
+  a day and keeps a practice streak of its own.
+- **Your songs** (`#/songs`): a suggested next song for each game you play, from your ratings and the chords you
+  know; a shelf of songs you are **working on**; what your chords open (every song playable with them, and which
+  one new chord would open the most); and **setlists** to play through in order. _Work on this_ and _Add to..._
+  sit under the song on every set-up page.
 - **Insights** (`#/insights`): this week against last, the songs that improved, the chord changes that slow
   you down (each with a **Drill it** button that opens a change drill), accuracy per chord and note over the
   last four weeks, and each song's recent runs.

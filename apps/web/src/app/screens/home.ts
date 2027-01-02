@@ -6,6 +6,7 @@ import { ScoreStore } from '../scores';
 import { lastPlayedSong, suggestNext } from '../scoreboard';
 import { songHref } from '../collection';
 import { stepHref } from '../courses';
+import { PracticeStore } from '../practice-session';
 import { THEMES, WEEKLY_BONUS } from '../themes';
 import { escapeHtml } from '../audio';
 import { isInstalled, showInstallDialog } from '../install';
@@ -94,6 +95,9 @@ export const homeScreen: Screen = (root) => {
   const trophies = Object.keys(state.achievements).length;
   const week = store.weekProgress(now);
   const theme = THEMES.find((t) => t.id === week.themeId)!;
+  const practice = new PracticeStore(safeLocalStorage());
+  const practised = practice.doneToday(now);
+  const practiceStreak = practice.streak(now, state);
   const entries = new ScoreStore(safeLocalStorage()).entries();
   const next = suggestNext(entries);
   /** The song played last, for "pick up where you left off" (null for a song that no longer exists). */
@@ -147,6 +151,14 @@ export const homeScreen: Screen = (root) => {
       }
     </section>
 
+    <a class="card ${practised ? 'done' : ''}" href="#/practice" data-id="practice-card">
+      <strong>${practised ? '✓ Today’s practice is done' : 'Today’s practice'}</strong>
+      <span class="muted">${
+        practiceStreak > 0
+          ? `${practiceStreak} ${practiceStreak === 1 ? 'day' : 'days'} in a row · `
+          : ''
+      }A guided 10 or 20 minutes: warm-up, a drill, a new song, a review and your ear.</span></a>
+
     ${
       last
         ? `<a class="card" href="${last.href}" data-id="resume">
@@ -196,6 +208,8 @@ export const homeScreen: Screen = (root) => {
 
     <h2>Progress</h2>
     <ul class="menu">
+      <li><a class="card" href="#/songs" data-id="songs-link"><strong>Your songs</strong>
+        <span>What to play next, songs you are working on, what your chords open, and setlists.</span></a></li>
       <li><a class="card" href="#/learn" data-id="learn-link"><strong>Learn</strong>
         <span>Step-by-step paths for each instrument: open the next song by earning stars.</span></a></li>
       <li><a class="card" href="#/packs" data-id="packs-link"><strong>Song packs</strong>

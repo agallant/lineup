@@ -327,12 +327,28 @@ export const ACHIEVEMENTS: readonly Achievement[] = [
     earned: () => false,
   },
   {
+    id: 'session-first',
+    title: 'Good practice',
+    description: 'Finish a guided practice session.',
+    // granted when a session is finished (see the practice screen)
+    earned: () => false,
+  },
+  {
+    id: 'session-week',
+    title: 'Creature of habit',
+    description: 'Finish a guided practice session on 7 days in a row.',
+    earned: () => false,
+  },
+  {
     id: 'level-5',
     title: 'Regular',
     description: 'Reach level 5.',
     earned: (s) => levelFor(s.xp).level >= 5,
   },
 ];
+
+/** Told of every finished play, so a setlist or practice session can tick it off. */
+export const playListeners = new Set<(play: PlayResult) => void>();
 
 export interface PlayOutcome {
   xpGained: number;
@@ -559,6 +575,7 @@ export class ProgressStore {
     );
     for (const a of newAchievements) v.achievements[a.id] = now.toISOString();
     this.write();
+    for (const tell of playListeners) tell(result);
     const level = levelFor(v.xp);
     return {
       xpGained: gained + dayBonus + dailyBonus + weeklyBonus,
@@ -592,6 +609,13 @@ export class ProgressStore {
     this.value.achievements[id] = now.toISOString();
     this.write();
     return a;
+  }
+
+  /** XP for something other than a song, such as finishing a practice session. */
+  addBonus(xp: number): void {
+    if (this.store) this.value = this.read();
+    this.value.xp += Math.max(0, Math.round(xp));
+    this.write();
   }
 
   /** Progress as JSON text, for a private backup file. */
